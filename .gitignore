@@ -3,3 +3,15 @@
 __pycache__/
 .pytest_cache/
 .tools/
+inventory.ini
+inventory.local*
+*.ip
+*.tfvars
+*.tfstate*
+.terraform/
+*.pem
+*.key
+*.kubeconfig
+.env.*
+!.env.example
+.ansible/

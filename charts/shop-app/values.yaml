@@ -5,7 +5,7 @@ image:
 existingSecret: shop-credentials
 ingress:
   paths: ["/items"]
-  className: nginx
+  className: traefik
   host: shop.lab.local
 config:
   KAFKA_BOOTSTRAP_SERVERS: kafka:9092

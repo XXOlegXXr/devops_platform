@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -eu
+.venv/bin/pytest -q
+for env in dev prod; do
+  args=(-f charts/shop-app/values-$env.yaml)
+  if [[ -f gitops/images/$env.yaml ]]; then args+=(-f gitops/images/$env.yaml); fi
+  helm lint charts/shop-app "${args[@]}"
+  helm template shop charts/shop-app "${args[@]}" >/dev/null
+done
+yamllint -d '{extends: relaxed, rules: {line-length: disable, truthy: disable, indentation: disable}}' gitops infra/ansible infra/terraform/argo.yaml .github/workflows charts/shop-app/values*.yaml
+docker compose -f docker-compose.yml -f compose.wsl.yaml config -q
+ANSIBLE_HOME="$PWD/.tools/ansible" ansible-lint --offline infra/ansible/site.yml
+if command -v terraform; then
+  terraform -chdir=infra/terraform fmt -check
+  terraform -chdir=infra/terraform validate
+else echo "Terraform missing"; fi
+python3 scripts/charts.py

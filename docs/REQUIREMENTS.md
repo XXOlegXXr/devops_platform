@@ -5,7 +5,7 @@ Production-style GitOps-платформа в локальній лаборат�
 
 ## Середовище
 - Windows 11, 16 ГБ ОЗП. WSL2 (Ubuntu, 2 ГБ) = пульт керування: git, helm, kubectl, ansible, terraform, docker, Codex.
-- VM "k8s" у VMware: Ubuntu Server LTS, 10 ГБ, 4 vCPU, 80 ГБ, k3s. Хмари немає.
+- VM "oleg" у VMware: Ubuntu Server LTS, 10 ГБ, 4 vCPU, 80 ГБ, k3s. Хмари немає.
 - Репозиторій у файловій системі WSL (~/platform), GitHub: XXOlegXXr/devops_platform.
 - CI: GitHub Actions. Образи в ghcr.io (публічні). Argo CD сам читає Git (CI до кластера не має доступу).
 - Локальні домени *.lab.local (запис у hosts на Windows -> IP VM). TLS: cert-manager із локальним CA / self-signed ClusterIssuer.
@@ -63,7 +63,7 @@ README з діаграмою архітектури та інструкцією,
 
 ## Етапи (Codex виконує один етап за раз і зупиняється)
 1. MVP: app + worker, Docker, compose, Helm-чарт, метрики, JSON-логи, OTel-інструментація, тести.
-2. Кластер: Ansible (VM, k3s), Terraform (namespace-и, Argo CD), ingress-nginx, cert-manager з локальним CA, hosts-домени, структура gitops/ (app-of-apps, профілі).
+2. Кластер: Ansible (VM, k3s), Terraform (namespace-и, Argo CD), вбудований Traefik, cert-manager з локальним CA, hosts-домени, структура gitops/ (app-of-apps, профілі).
 3. CI/CD: GitHub Actions, ghcr.io, оновлення тега в gitops/, Argo CD deploy key для приватного репозиторію.
 4. Дані: CloudNativePG, Redis, MinIO, секрети.
 5. Спостережуваність: kube-prometheus-stack, ECK + Fluent Bit + Kibana, OTel Collector + Tempo, дашборди й алерти.

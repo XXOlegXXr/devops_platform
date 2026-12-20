@@ -14,8 +14,13 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: {{ $.Release.Name }}-app
+  annotations:
+    cert-manager.io/cluster-issuer: lab-ca
 spec:
   ingressClassName: {{ .Values.ingress.className }}
+  tls:
+    - hosts: [{{ .Values.ingress.host | quote }}]
+      secretName: {{ .Release.Name }}-tls
   rules:
     - host: {{ .Values.ingress.host | quote }}
       http:

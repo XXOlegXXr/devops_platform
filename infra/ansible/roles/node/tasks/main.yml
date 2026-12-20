@@ -1,0 +1,60 @@
+---
+- name: Patch Ubuntu and install host tools
+  ansible.builtin.apt:
+    update_cache: true
+    upgrade: safe
+    name: [curl, ufw, fail2ban, unattended-upgrades, openssl]
+- name: Enable protection
+  ansible.builtin.service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: [fail2ban, unattended-upgrades]
+- name: Require public key access
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/00-lab.conf
+    mode: "0644"
+    content: |
+      PermitRootLogin no
+      AuthenticationMethods publickey
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+    validate: /usr/sbin/sshd -t -f %s
+  notify: Reload SSH
+- name: Allow controller and local pod networks before enabling firewall
+  ansible.builtin.command: "ufw {{ item }}"
+  register: node_firewall
+  changed_when: "'added' in node_firewall.stdout or 'updated' in node_firewall.stdout"
+  loop:
+    - "allow from {{ ansible_facts.env.SSH_CONNECTION.split()[0] }} to any port 22 proto tcp"
+    - "allow from {{ ansible_facts.env.SSH_CONNECTION.split()[0] }} to any port 6443 proto tcp"
+    - allow 80/tcp
+    - allow 443/tcp
+    - allow from 10.42.0.0/16
+    - allow from 10.43.0.0/16
+    - default allow routed
+    - --force enable
+- name: Set Elasticsearch map count
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/90-lab.conf
+    mode: "0644"
+    content: "vm.max_map_count=1048576\n"
+- name: Apply map count
+  ansible.builtin.command: sysctl -p /etc/sysctl.d/90-lab.conf
+  changed_when: false
+- name: Fetch pinned installer
+  ansible.builtin.get_url:
+    url: "https://raw.githubusercontent.com/k3s-io/k3s/{{ node_version }}/install.sh"
+    dest: /usr/local/sbin/install-k3s
+    mode: "0700"
+- name: Read installed version
+  ansible.builtin.command: /usr/local/bin/k3s --version
+  register: node_current
+  failed_when: false
+  changed_when: false
+- name: Install K3s with bundled Traefik
+  ansible.builtin.command: "/usr/local/sbin/install-k3s server --tls-san {{ ansible_host }} --secrets-encryption"
+  environment:
+    INSTALL_K3S_VERSION: "{{ node_version }}"
+  when: node_version not in node_current.stdout | default('')
+  changed_when: true
