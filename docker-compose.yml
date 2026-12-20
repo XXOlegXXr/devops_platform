@@ -1,5 +1,5 @@
 x-runtime: &runtime
-  image: shop-app:0.1.0
+  image: ${SHOP_IMAGE:-shop-app:0.1.0}
   init: true
 
 services:
@@ -8,7 +8,7 @@ services:
     environment:
       POSTGRES_USER: shop
       POSTGRES_DB: shop
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shop_local_demo}
+      POSTGRES_PASSWORD: &password ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
       - data:/var/lib/postgresql/data
     healthcheck:
@@ -31,8 +31,11 @@ services:
     command: ["alembic", "upgrade", "head"]
     healthcheck:
       disable: true
-    environment:
-      DATABASE_URL: &database postgresql+psycopg://shop:${POSTGRES_PASSWORD:-shop_local_demo}@postgres:5432/shop
+    environment: &database
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: shop
+      POSTGRES_DB: shop
+      POSTGRES_PASSWORD: *password
     depends_on:
       postgres:
         condition: service_healthy
@@ -56,35 +59,32 @@ services:
   app:
     build:
       context: .
-      network: host
     <<: *runtime
-    ports: ["127.0.0.1:8000:8000"]
+    ports: ["127.0.0.1:${APP_PORT:-8000}:8000"]
     environment:
       <<: &events
+        <<: *database
         KAFKA_BOOTSTRAP_SERVERS: kafka:9092
         KAFKA_TOPIC: item.created
         OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_SERVICE_NAME: shop-app
-      DATABASE_URL: *database
       REDIS_URL: redis://redis:6379/0
     depends_on:
       migrate:
         condition: service_completed_successfully
-      redis:
-        condition: service_healthy
-      kafka:
-        condition: service_healthy
 
   worker:
     pull_policy: never
     <<: *runtime
     command: ["python", "-m", "app.worker"]
-    ports: ["127.0.0.1:8001:8000"]
+    ports: ["127.0.0.1:${WORKER_PORT:-8001}:8000"]
     environment:
       <<: *events
       KAFKA_GROUP: shop-worker
       OTEL_SERVICE_NAME: shop-worker
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       kafka:
         condition: service_healthy
 
