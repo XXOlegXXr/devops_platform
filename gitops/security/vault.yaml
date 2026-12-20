@@ -1,0 +1,54 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: vault
+  namespace: argocd
+  labels:
+    profile: security
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: security
+  source:
+    repoURL: https://helm.releases.hashicorp.com
+    chart: vault
+    targetRevision: 0.35.0
+    helm:
+      valuesObject:
+        global:
+          tlsDisable: false
+        injector:
+          enabled: false
+        server:
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 320Mi
+          dataStorage:
+            size: 1Gi
+          extraEnvironmentVars:
+            VAULT_CACERT: /vault/tls/ca.crt
+            VAULT_TLS_SERVER_NAME: vault.security.svc
+          volumes:
+          - name: tls
+            secret:
+              secretName: vault-tls
+          volumeMounts:
+          - name: tls
+            mountPath: /vault/tls
+            readOnly: true
+          standalone:
+            enabled: true
+            config: "ui = false\ndisable_mlock = true\nlistener \"tcp\" {\n  address = \"[::]:8200\"\n  tls_cert_file = \"/vault/tls/tls.crt\"\
+              \n  tls_key_file = \"/vault/tls/tls.key\"\n}\nstorage \"file\" {\n  path = \"/vault/data\"\n}\n"
+  syncPolicy:
+    automated:
+      selfHeal: true
+      prune: false
+    syncOptions:
+    - ServerSideApply=true
+    - SkipDryRunOnMissingResource=true

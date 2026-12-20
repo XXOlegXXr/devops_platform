@@ -9,6 +9,7 @@ for env in dev prod; do
 done
 yamllint -d '{extends: relaxed, rules: {line-length: disable, truthy: disable, indentation: disable}}' gitops infra/ansible infra/terraform/argo.yaml .github/workflows charts/shop-app/values*.yaml
 docker compose -f docker-compose.yml -f compose.wsl.yaml config -q
+docker build --network host -t lab/minio:2025-10-15 infra/minio >.tools/minio-check.log 2>&1
 ANSIBLE_HOME="$PWD/.tools/ansible" ansible-lint --offline infra/ansible/site.yml
 if command -v terraform; then
   terraform -chdir=infra/terraform fmt -check

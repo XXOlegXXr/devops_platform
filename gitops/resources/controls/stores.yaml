@@ -1,0 +1,347 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: dev
+  name: vault-reader
+automountServiceAccountToken: false
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  namespace: dev
+  name: vault-reader
+spec:
+  provider:
+    vault:
+      server: https://vault.security.svc:8200
+      path: lab
+      version: v2
+      caProvider:
+        type: ConfigMap
+        name: vault-ca
+        key: ca.crt
+      auth:
+        kubernetes:
+          mountPath: kubernetes
+          role: dev
+          serviceAccountRef:
+            name: vault-reader
+            audiences:
+            - vault
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: pg-login
+  namespace: dev
+spec:
+  refreshInterval: 15m
+  secretStoreRef:
+    kind: SecretStore
+    name: vault-reader
+  target:
+    name: pg-login
+    template:
+      type: kubernetes.io/basic-auth
+      data:
+        username: shop
+        password: '{{ .password }}'
+  dataFrom:
+  - extract:
+      key: dev/db
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: shop-credentials
+  namespace: dev
+spec:
+  refreshInterval: 15m
+  secretStoreRef:
+    kind: SecretStore
+    name: vault-reader
+  target:
+    name: shop-credentials
+    template:
+      type: Opaque
+      data:
+        DATABASE_URL: postgresql+psycopg://shop:{{ .password }}@shop-rw:5432/shop
+  dataFrom:
+  - extract:
+      key: dev/db
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: kafka-client
+  namespace: dev
+spec:
+  refreshInterval: 15m
+  secretStoreRef:
+    kind: SecretStore
+    name: vault-reader
+  target:
+    name: kafka-client
+    template:
+      type: Opaque
+      data:
+        password: '{{ .password }}'
+        ca.crt: '{{ .ca }}'
+  dataFrom:
+  - extract:
+      key: dev/kafka
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: prod
+  name: vault-reader
+automountServiceAccountToken: false
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  namespace: prod
+  name: vault-reader
+spec:
+  provider:
+    vault:
+      server: https://vault.security.svc:8200
+      path: lab
+      version: v2
+      caProvider:
+        type: ConfigMap
+        name: vault-ca
+        key: ca.crt
+      auth:
+        kubernetes:
+          mountPath: kubernetes
+          role: prod
+          serviceAccountRef:
+            name: vault-reader
+            audiences:
+            - vault
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: pg-login
+  namespace: prod
+spec:
+  refreshInterval: 15m
+  secretStoreRef:
+    kind: SecretStore
+    name: vault-reader
+  target:
+    name: pg-login
+    template:
+      type: kubernetes.io/basic-auth
+      data:
+        username: shop
+        password: '{{ .password }}'
+  dataFrom:
+  - extract:
+      key: prod/db
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: shop-credentials
+  namespace: prod
+spec:
+  refreshInterval: 15m
+  secretStoreRef:
+    kind: SecretStore
+    name: vault-reader
+  target:
+    name: shop-credentials
+    template:
+      type: Opaque
+      data:
+        DATABASE_URL: postgresql+psycopg://shop:{{ .password }}@shop-rw:5432/shop
+  dataFrom:
+  - extract:
+      key: prod/db
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: kafka-client
+  namespace: prod
+spec:
+  refreshInterval: 15m
+  secretStoreRef:
+    kind: SecretStore
+    name: vault-reader
+  target:
+    name: kafka-client
+    template:
+      type: Opaque
+      data:
+        password: '{{ .password }}'
+        ca.crt: '{{ .ca }}'
+  dataFrom:
+  - extract:
+      key: prod/kafka
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: data
+  name: vault-reader
+automountServiceAccountToken: false
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  namespace: data
+  name: vault-reader
+spec:
+  provider:
+    vault:
+      server: https://vault.security.svc:8200
+      path: lab
+      version: v2
+      caProvider:
+        type: ConfigMap
+        name: vault-ca
+        key: ca.crt
+      auth:
+        kubernetes:
+          mountPath: kubernetes
+          role: data
+          serviceAccountRef:
+            name: vault-reader
+            audiences:
+            - vault
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: minio-root
+  namespace: data
+spec:
+  refreshInterval: 15m
+  secretStoreRef:
+    kind: SecretStore
+    name: vault-reader
+  target:
+    name: minio-root
+    template:
+      type: Opaque
+      data:
+        MINIO_ROOT_USER: '{{ .user }}'
+        MINIO_ROOT_PASSWORD: '{{ .password }}'
+  dataFrom:
+  - extract:
+      key: data/minio
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: observability
+  name: vault-reader
+automountServiceAccountToken: false
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  namespace: observability
+  name: vault-reader
+spec:
+  provider:
+    vault:
+      server: https://vault.security.svc:8200
+      path: lab
+      version: v2
+      caProvider:
+        type: ConfigMap
+        name: vault-ca
+        key: ca.crt
+      auth:
+        kubernetes:
+          mountPath: kubernetes
+          role: observability
+          serviceAccountRef:
+            name: vault-reader
+            audiences:
+            - vault
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: log-writer
+  namespace: observability
+spec:
+  refreshInterval: 15m
+  secretStoreRef:
+    kind: SecretStore
+    name: vault-reader
+  target:
+    name: log-writer
+    template:
+      type: kubernetes.io/basic-auth
+      data:
+        username: writer
+        password: '{{ .password }}'
+        roles: shop_writer
+  dataFrom:
+  - extract:
+      key: observability/elastic
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: velero
+  name: vault-reader
+automountServiceAccountToken: false
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  namespace: velero
+  name: vault-reader
+spec:
+  provider:
+    vault:
+      server: https://vault.security.svc:8200
+      path: lab
+      version: v2
+      caProvider:
+        type: ConfigMap
+        name: vault-ca
+        key: ca.crt
+      auth:
+        kubernetes:
+          mountPath: kubernetes
+          role: velero
+          serviceAccountRef:
+            name: vault-reader
+            audiences:
+            - vault
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: cloud-credentials
+  namespace: velero
+spec:
+  refreshInterval: 15m
+  secretStoreRef:
+    kind: SecretStore
+    name: vault-reader
+  target:
+    name: cloud-credentials
+    template:
+      type: Opaque
+      data:
+        cloud: '[default]
+
+          aws_access_key_id={{ .user }}
+
+          aws_secret_access_key={{ .password }}
+
+          '
+  dataFrom:
+  - extract:
+      key: velero/s3

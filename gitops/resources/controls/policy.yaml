@@ -1,0 +1,43 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: shop-guardrails
+spec:
+  background: true
+  rules:
+    - name: enforce-container-defaults
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaces: [dev, prod]
+      validate:
+        failureAction: Enforce
+        message: Pin images, set CPU and memory limits and disable privileged mode.
+        foreach:
+          - list: "request.object.spec.[containers, initContainers][]"
+            pattern:
+              image: "!*:latest"
+              resources:
+                limits:
+                  cpu: "?*"
+                  memory: "?*"
+              =(securityContext):
+                =(privileged): false
+    - name: require-explicit-version
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaces: [dev, prod]
+      validate:
+        failureAction: Enforce
+        message: Explicit tag or digest required.
+        foreach:
+          - list: "request.object.spec.[containers, initContainers][]"
+            deny:
+              conditions:
+                any:
+                  - key: "{{ regex_match('^.+(:[^/:]+|@sha256:[a-f0-9]+)$', element.image) }}"
+                    operator: Equals
+                    value: false

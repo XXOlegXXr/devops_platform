@@ -1,0 +1,16 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: vault-tls
+spec:
+  secretName: vault-tls
+  dnsNames:
+  - vault
+  - vault.security.svc
+  - vault.security.svc.cluster.local
+  - vault-0.vault-internal
+  ipAddresses:
+  - 127.0.0.1
+  issuerRef:
+    kind: ClusterIssuer
+    name: lab-ca

@@ -37,6 +37,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -50,6 +51,15 @@ jobs:
           docker push "$IMAGE:$GITHUB_SHA"
         env:
           TOKEN: ${{ github.token }}
+      - uses: sigstore/cosign-installer@d58896d6a1865668819e1d91763c7751a165e159
+        with:
+          cosign-release: v2.5.3
+      - run: |
+          ref=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_SHA")
+          [[ "$ref" == "$IMAGE@sha256:"* ]]
+          docker run --rm -v "$RUNNER_TEMP/shop.tar:/shop.tar:ro" aquasec/trivy:0.62.1 image --input /shop.tar --format spdx-json > "$RUNNER_TEMP/sbom.json"
+          cosign sign --yes "$ref"
+          cosign attest --yes --type spdxjson --predicate "$RUNNER_TEMP/sbom.json" "$ref"
   promote:
     needs: [verify, publish]
     if: always() && github.ref == 'refs/heads/main' && needs.verify.result == 'success' && (needs.publish.result == 'success' || github.event_name == 'workflow_dispatch')
