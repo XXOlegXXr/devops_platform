@@ -1,0 +1,76 @@
+name: delivery
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths-ignore: ['gitops/images/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  IMAGE: ghcr.io/xxolegxxr/shop-app
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -r requirements-dev.txt ruff==0.11.12
+          .venv/bin/ruff check --select E9,F63,F7,F82 app tests
+          .venv/bin/pytest -q
+          for env in dev prod; do
+            helm lint charts/shop-app -f charts/shop-app/values-$env.yaml -f gitops/images/$env.yaml
+            helm template shop charts/shop-app -f charts/shop-app/values-$env.yaml -f gitops/images/$env.yaml >/dev/null
+          done
+      - run: docker run --rm -v "$PWD:/src:ro" zricethezav/gitleaks:v8.24.3 git --redact /src
+      - run: |
+          docker build -t "$IMAGE:$GITHUB_SHA" .
+          docker save "$IMAGE:$GITHUB_SHA" -o "$RUNNER_TEMP/shop.tar"
+          docker run --rm -v "$RUNNER_TEMP/shop.tar:/shop.tar:ro" aquasec/trivy:0.62.1 image --input /shop.tar --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed
+  publish:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          docker build -t "$IMAGE:$GITHUB_SHA" .
+          docker save "$IMAGE:$GITHUB_SHA" -o "$RUNNER_TEMP/shop.tar"
+          docker run --rm -v "$RUNNER_TEMP/shop.tar:/shop.tar:ro" aquasec/trivy:0.62.1 image --input /shop.tar --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$GITHUB_SHA"
+        env:
+          TOKEN: ${{ github.token }}
+  promote:
+    needs: [verify, publish]
+    if: always() && github.ref == 'refs/heads/main' && needs.verify.result == 'success' && (needs.publish.result == 'success' || github.event_name == 'workflow_dispatch')
+    environment: ${{ github.event_name == 'workflow_dispatch' && 'prod' || 'dev' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: |
+          env=dev
+          tag=$GITHUB_SHA
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            env=prod
+            tag=$(awk '/tag:/ {gsub(/"/,"",$2);print $2}' gitops/images/dev.yaml)
+          fi
+          [[ "$tag" =~ ^[0-9a-f]{40}$ ]]
+          sed -i "s/^  tag:.*/  tag: \"$tag\"/" gitops/images/$env.yaml
+          git config user.name github-actions
+          git config user.email github-actions[bot]@users.noreply.github.com
+          git add gitops/images/$env.yaml
+          git diff --cached --quiet && exit 0
+          git commit -m "3 deploy $tag to $env"
+          git push origin HEAD:main

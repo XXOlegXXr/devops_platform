@@ -1,0 +1,30 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: shop-dev
+  namespace: argocd
+  labels:
+    profile: core
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dev
+  sources:
+  - repoURL: git@github.com:XXOlegXXr/devops_platform.git
+    targetRevision: main
+    path: charts/shop-app
+    helm:
+      valueFiles:
+      - values-dev.yaml
+      - $values/gitops/images/dev.yaml
+  - repoURL: git@github.com:XXOlegXXr/devops_platform.git
+    targetRevision: main
+    ref: values
+  syncPolicy:
+    automated:
+      selfHeal: true
+      prune: false
+    syncOptions:
+    - ServerSideApply=true
+    - SkipDryRunOnMissingResource=true
