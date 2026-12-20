@@ -2,7 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import CheckConstraint, DateTime, Numeric, String, func
+from sqlalchemy import JSON, CheckConstraint, DateTime, Numeric, String, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -35,3 +35,22 @@ class ItemRead(ItemCreate):
 
     id: int
     created_at: datetime
+
+
+class Catalog(Base):
+    __tablename__ = "catalog"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    revision: Mapped[int]
+
+
+class Outbox(Base):
+    __tablename__ = "outbox"
+    event_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    item_id: Mapped[int]
+    trace_headers: Mapped[dict] = mapped_column(JSON)
+
+
+class ProcessedEvent(Base):
+    __tablename__ = "processed_events"
+    event_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    item_id: Mapped[int]

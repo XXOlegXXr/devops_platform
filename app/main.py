@@ -1,18 +1,22 @@
 import logging
 import os
 from contextlib import asynccontextmanager
+from threading import Event, Thread
 
+import anyio
 import uvicorn
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Response, Query
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, generate_latest
 from pydantic import TypeAdapter
 from redis import Redis, RedisError
-from sqlalchemy import create_engine, select
+from sqlalchemy import select, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.events import Publisher
-from app.models import Item, ItemCreate, ItemRead
+from app.database import database_engine
+from app.events import enqueue, relay
+from app.models import Catalog, Item, ItemCreate, ItemRead
 from app.telemetry import configure
 
 logger = logging.getLogger("shop")
@@ -23,16 +27,19 @@ ItemList = TypeAdapter(list[ItemRead])
 
 @asynccontextmanager
 async def lifespan(api):
-    engine = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True)
+    engine = database_engine()
     api.state.engine = engine
     try:
-        with Redis.from_url(os.environ["REDIS_URL"], socket_timeout=2) as cache:
+        with Redis.from_url(os.environ["REDIS_URL"], socket_timeout=1, socket_connect_timeout=1) as cache:
             api.state.cache = cache
-            api.state.publisher = Publisher()
+            stop = Event()
+            thread = Thread(target=relay, args=(engine, stop), daemon=True)
+            thread.start()
             try:
                 yield
             finally:
-                api.state.publisher.close()
+                stop.set()
+                thread.join(timeout=5)
     finally:
         engine.dispose()
 
@@ -50,12 +57,30 @@ async def observe(request, call_next):
         return response
     finally:
         path = getattr(request.scope.get("route"), "path", "unknown")
-        requests.labels(request.method, path, status).inc()
+        method = request.method if request.method in {"GET", "POST", "HEAD", "OPTIONS"} else "OTHER"
+        requests.labels(method, path, status).inc()
 
 
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+def check_database():
+    with app.state.engine.connect() as connection:
+        return connection.scalar(select(Catalog.revision).where(Catalog.id == 1))
+
+
+@app.get("/ready")
+async def ready():
+    try:
+        with anyio.fail_after(2):
+            revision = await anyio.to_thread.run_sync(check_database, abandon_on_cancel=True)
+        if revision is not None:
+            return {"status": "ready"}
+    except (SQLAlchemyError, TimeoutError):
+        pass
+    return Response(status_code=503)
 
 
 @app.get("/metrics")
@@ -64,18 +89,21 @@ def metrics():
 
 
 @app.get("/items", response_model=list[ItemRead])
-def items():
+def items(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0)):
+    # A late cache fill can only write to the old revision.
+    key = f"{CACHE_KEY}:{check_database()}:{offset}:{limit}"
     cache = app.state.cache
     try:
-        cached = cache.get(CACHE_KEY)
+        cached = cache.get(key)
         if cached is not None:
             return Response(cached, media_type="application/json")
     except RedisError:
         logger.warning("Cache read failed")
     with Session(app.state.engine) as session:
-        result = [ItemRead.model_validate(row) for row in session.scalars(select(Item).order_by(Item.id))]
+        page = select(Item).order_by(Item.id).offset(offset).limit(limit)
+        result = [ItemRead.model_validate(row) for row in session.scalars(page)]
     try:
-        cache.setex(CACHE_KEY, 30, ItemList.dump_json(result))
+        cache.setex(key, 30, ItemList.dump_json(result))
     except RedisError:
         logger.warning("Cache write failed")
     return result
@@ -83,17 +111,13 @@ def items():
 
 @app.post("/items", response_model=ItemRead, status_code=201)
 def create_item(payload: ItemCreate):
-    with Session(app.state.engine, expire_on_commit=False) as session:
+    with Session(app.state.engine) as session, session.begin():
         item = Item(**payload.model_dump())
         session.add(item)
-        session.commit()
-        session.refresh(item)
+        session.flush()
+        enqueue(session, item.id)
+        session.execute(update(Catalog).where(Catalog.id == 1).values(revision=Catalog.revision + 1))
         result = ItemRead.model_validate(item)
-    try:
-        app.state.cache.delete(CACHE_KEY)
-    except RedisError:
-        logger.warning("Cache invalidation failed")
-    app.state.publisher.created(result.id)
     logger.info("Created item id=%s", result.id)
     return result
 
