@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "ExternalSecret manifests: contain Vault paths and templates, no secret values"
+paths = ['''gitops/resources/controls/credentials\.yaml''']
