@@ -15,6 +15,9 @@ spec:
     targetRevision: main
     path: gitops/core
   syncPolicy:
+    automated:
+      selfHeal: false
+      prune: false
     syncOptions:
     - ServerSideApply=true
     - SkipDryRunOnMissingResource=true

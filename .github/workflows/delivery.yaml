@@ -3,14 +3,15 @@ on:
   pull_request:
   push:
     branches: [main]
-    paths-ignore: ['gitops/images/**']
+    paths-ignore: ['gitops/core/shop-dev.yaml', 'gitops/core/shop-prod.yaml']
+    # Release-only merges already reference an immutable signed image.
   workflow_dispatch:
 permissions:
   contents: read
 env:
   IMAGE: ghcr.io/xxolegxxr/shop-app
 jobs:
-  verify:
+  application:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -22,17 +23,74 @@ jobs:
           .venv/bin/pip install -r requirements-dev.txt ruff==0.11.12
           .venv/bin/ruff check --select E9,F63,F7,F82 app tests
           .venv/bin/pytest -q
-          for env in dev prod; do
-            helm lint charts/shop-app -f charts/shop-app/values-$env.yaml -f gitops/images/$env.yaml
-            helm template shop charts/shop-app -f charts/shop-app/values-$env.yaml -f gitops/images/$env.yaml >/dev/null
-          done
+  iac:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd
+        with:
+          terraform_version: 1.12.2
+          terraform_wrapper: false
+      - run: |
+          terraform -chdir=infra/terraform init -backend=false -input=false -lockfile=readonly
+          terraform -chdir=infra/terraform fmt -check
+          terraform -chdir=infra/terraform validate
+          pipx run --spec ansible-lint==25.6.1 ansible-lint --offline infra/ansible/site.yml
+          POSTGRES_PASSWORD=$(openssl rand -hex 24) docker compose -f docker-compose.yml -f compose.wsl.yaml config -q
+  gitops:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4
+        with:
+          version: v3.18.6
+      - run: |
+          python3 -m venv .venv
+          .venv/bin/pip install PyYAML==6.0.2 jsonschema==4.23.0 yamllint==1.37.1
+          export PATH="$PWD/.venv/bin:$PATH"
+          bash scripts/gitops.sh --fetch
+      - if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          BRANCH: ${{ github.head_ref }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          BOT: ${{ vars.PROMOTION_BOT }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          file=gitops/core/shop-prod.yaml
+          if ! git diff --quiet "$BASE" HEAD -- "$file"; then
+            if git cat-file -e "$BASE:scripts/release.py" 2>/dev/null; then
+              [[ "$HEAD_REPO" == "$GITHUB_REPOSITORY" && "$BRANCH" == promote/prod-* && "$AUTHOR" == "$BOT" ]]
+              [[ "$(git diff --name-only "$BASE" HEAD)" == "$file" ]]
+              .venv/bin/python scripts/release.py check-prod
+            else
+              .venv/bin/python -c 'import yaml; assert not yaml.safe_load(open("gitops/core/shop-prod.yaml"))["spec"]["source"]["helm"]["valuesObject"]["enabled"]'
+            fi
+          fi
+  security:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
       - run: docker run --rm -v "$PWD:/src:ro" zricethezav/gitleaks:v8.24.3 git --redact /src
       - run: |
           docker build -t "$IMAGE:$GITHUB_SHA" .
           docker save "$IMAGE:$GITHUB_SHA" -o "$RUNNER_TEMP/shop.tar"
           docker run --rm -v "$RUNNER_TEMP/shop.tar:/shop.tar:ro" aquasec/trivy:0.62.1 image --input /shop.tar --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed
+          docker build -t lab/minio:2025-10-15 infra/minio
+          docker save lab/minio:2025-10-15 -o "$RUNNER_TEMP/minio.tar"
+          docker run --rm -v "$RUNNER_TEMP/minio.tar:/minio.tar:ro" aquasec/trivy:0.62.1 image --input /minio.tar --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed
   publish:
-    needs: verify
+    needs: [application, iac, gitops, security]
+    outputs:
+      digest: ${{ steps.sign.outputs.digest }}
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
@@ -54,33 +112,53 @@ jobs:
       - uses: sigstore/cosign-installer@d58896d6a1865668819e1d91763c7751a165e159
         with:
           cosign-release: v2.5.3
-      - run: |
+      - id: sign
+        run: |
           ref=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_SHA")
           [[ "$ref" == "$IMAGE@sha256:"* ]]
           docker run --rm -v "$RUNNER_TEMP/shop.tar:/shop.tar:ro" aquasec/trivy:0.62.1 image --input /shop.tar --format spdx-json > "$RUNNER_TEMP/sbom.json"
           cosign sign --yes "$ref"
           cosign attest --yes --type spdxjson --predicate "$RUNNER_TEMP/sbom.json" "$ref"
+          echo "digest=${ref#*@}" >> "$GITHUB_OUTPUT"
   promote:
-    needs: [verify, publish]
-    if: always() && github.ref == 'refs/heads/main' && needs.verify.result == 'success' && (needs.publish.result == 'success' || github.event_name == 'workflow_dispatch')
+    needs: [application, iac, gitops, security, publish]
+    if: >-
+      always() && !cancelled() && github.ref == 'refs/heads/main' &&
+      needs.application.result == 'success' && needs.iac.result == 'success' &&
+      needs.gitops.result == 'success' && needs.security.result == 'success' &&
+      (needs.publish.result == 'success' || github.event_name == 'workflow_dispatch')
+    concurrency:
+      group: release-promotion
+      cancel-in-progress: false
     environment: ${{ github.event_name == 'workflow_dispatch' && 'prod' || 'dev' }}
     runs-on: ubuntu-24.04
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m venv .venv
+          .venv/bin/pip install PyYAML==6.0.2
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            .venv/bin/python scripts/release.py prod
+          else
+            .venv/bin/python scripts/release.py dev --commit "$GITHUB_SHA" --digest "$DIGEST"
+          fi
+        env:
+          DIGEST: ${{ needs.publish.outputs.digest }}
       - run: |
           env=dev
-          tag=$GITHUB_SHA
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            env=prod
-            tag=$(awk '/tag:/ {gsub(/"/,"",$2);print $2}' gitops/images/dev.yaml)
-          fi
-          [[ "$tag" =~ ^[0-9a-f]{40}$ ]]
-          sed -i "s/^  tag:.*/  tag: \"$tag\"/" gitops/images/$env.yaml
-          git config user.name github-actions
-          git config user.email github-actions[bot]@users.noreply.github.com
-          git add gitops/images/$env.yaml
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then env=prod; fi
+          branch="promote/$env-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          git config user.name promotion-bot
+          git config user.email promotion-bot@users.noreply.github.com
+          git add "gitops/core/shop-$env.yaml"
           git diff --cached --quiet && exit 0
-          git commit -m "3 deploy $tag to $env"
-          git push origin HEAD:main
+          git commit -m "3 promote approved release to $env"
+          gh auth setup-git
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create --base main --head "$branch" --title "Promote $env" --body "Review chart SHA and image digest. Run $GITHUB_RUN_ID."
+        env:
+          GH_TOKEN: ${{ secrets.PROMOTION_TOKEN }}

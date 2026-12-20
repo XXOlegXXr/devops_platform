@@ -7,21 +7,29 @@ metadata:
     profile: core
 spec:
   project: prod
-  destination:
-    server: https://kubernetes.default.svc
-    namespace: prod
-  sources:
-  - repoURL: git@github.com:XXOlegXXr/devops_platform.git
-    targetRevision: main
+  source:
+    repoURL: git@github.com:XXOlegXXr/devops_platform.git
+    targetRevision: c0e171a1f20b731c97df30726452681c32b4bc52
     path: charts/shop-app
     helm:
       valueFiles:
       - values-prod.yaml
-      - $values/gitops/images/prod.yaml
-  - repoURL: git@github.com:XXOlegXXr/devops_platform.git
-    targetRevision: main
-    ref: values
+      valuesObject:
+        enabled: false
+        image:
+          private: true
+          repository: ghcr.io/xxolegxxr/shop-app
+          digest: ''
   syncPolicy:
     syncOptions:
     - ServerSideApply=true
-    - SkipDryRunOnMissingResource=true
+    - RespectIgnoreDifferences=true
+  destination:
+    namespace: prod
+    server: https://kubernetes.default.svc
+  ignoreDifferences:
+  - group: apps
+    kind: Deployment
+    jsonPointers:
+    - /spec/replicas
+    - /spec/template/metadata/annotations/lab.local~1secret-version
