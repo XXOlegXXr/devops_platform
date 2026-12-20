@@ -5,6 +5,7 @@ metadata:
 data:
   {{- toYaml .Values.config | nindent 2 }}
 {{ range $component := list "app" "worker" }}
+{{- $settings := index $.Values $component }}
 {{- $name := printf "%s-%s" $.Release.Name $component }}
 ---
 apiVersion: apps/v1
@@ -31,21 +32,26 @@ spec:
       {{- if eq $component "app" }}
       initContainers:
         - name: migrate
-          image: {{ $.Values.image | quote }}
+          image: {{ printf "%s:%s" $.Values.image.repository $.Values.image.tag | quote }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           command: ["alembic", "upgrade", "head"]
           env:
-            - &database
-              name: DATABASE_URL
+            - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
                   name: {{ $.Values.existingSecret }}
                   key: DATABASE_URL
           resources:
-            {{- toYaml $.Values.resources | nindent 12 }}
+            {{- toYaml $settings.resources | nindent 12 }}
       {{- end }}
       containers:
         - name: {{ $component }}
-          image: {{ $.Values.image | quote }}
+          image: {{ printf "%s:%s" $.Values.image.repository $.Values.image.tag | quote }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
           {{- if eq $component "worker" }}
           command: ["python", "-m", "app.worker"]
           {{- end }}
@@ -59,23 +65,28 @@ spec:
           env:
             - name: OTEL_SERVICE_NAME
               value: {{ $name }}
-            {{- if eq $component "app" }}
-            - *database
-            {{- end }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.existingSecret }}
+                  key: DATABASE_URL
           ports:
             - name: http
               containerPort: 8000
           readinessProbe:
-            httpGet: &health
-              path: /health
+            httpGet:
+              path: {{ ternary "/ready" "/health" (eq $component "app") }}
               port: http
+            timeoutSeconds: 3
             periodSeconds: 5
           livenessProbe:
-            httpGet: *health
+            httpGet:
+              path: /health
+              port: http
             initialDelaySeconds: 20
             periodSeconds: 10
           resources:
-            {{- toYaml $.Values.resources | nindent 12 }}
+            {{- toYaml $settings.resources | nindent 12 }}
 ---
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
@@ -86,22 +97,22 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: {{ $name }}
-  minReplicas: {{ $.Values.scaling.min }}
-  maxReplicas: {{ $.Values.scaling.max }}
+  minReplicas: {{ $settings.scaling.min }}
+  maxReplicas: {{ $settings.scaling.max }}
   metrics:
     - type: Resource
       resource:
         name: cpu
         target:
           type: Utilization
-          averageUtilization: {{ $.Values.scaling.cpu }}
+          averageUtilization: {{ $settings.scaling.cpu }}
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   name: {{ $name }}
 spec:
-  maxUnavailable: 1
+  maxUnavailable: {{ $settings.pdb.maxUnavailable }}
   selector:
     matchLabels:
       app.kubernetes.io/instance: {{ $.Release.Name }}
