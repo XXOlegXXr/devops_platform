@@ -2,6 +2,8 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: shop-dump
+  labels:
+    backup-scope: shop-dump
 spec:
   accessModes:
   - ReadWriteOnce
@@ -15,6 +17,8 @@ metadata:
   name: shop-dump
   annotations:
     backup.velero.io/backup-volumes: dump
+  labels:
+    backup-scope: shop-dump
 spec:
   automountServiceAccountToken: false
   securityContext:

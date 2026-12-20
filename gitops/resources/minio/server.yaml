@@ -36,6 +36,8 @@ spec:
         - /data
         - --console-address
         - :9001
+        - --certs-dir
+        - /tls
         resources:
           requests:
             cpu: 50m
@@ -49,10 +51,12 @@ spec:
           httpGet:
             path: /minio/health/live
             port: 9000
+            scheme: HTTPS
         livenessProbe:
           httpGet:
             path: /minio/health/live
             port: 9000
+            scheme: HTTPS
           initialDelaySeconds: 30
         envFrom:
         - secretRef:
@@ -61,10 +65,23 @@ spec:
         volumeMounts:
         - name: data
           mountPath: /data
+        - name: tls
+          mountPath: /tls
+          readOnly: true
       volumes:
       - name: data
         persistentVolumeClaim:
           claimName: minio
+      - name: tls
+        secret:
+          secretName: minio-tls
+          items:
+          - key: tls.crt
+            path: public.crt
+          - key: ca.crt
+            path: ca.crt
+          - key: tls.key
+            path: private.key
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

@@ -16,9 +16,6 @@ spec:
     targetRevision: 12.2.1
     helm:
       valuesObject:
-        upgradeJobResources:
-          requests: {cpu: 20m, memory: 64Mi}
-          limits: {cpu: 250m, memory: 256Mi}
         resources:
           requests:
             cpu: 50m
@@ -35,6 +32,14 @@ spec:
             limits:
               cpu: 500m
               memory: 384Mi
+          extraVolumes:
+          - name: lab-ca
+            configMap:
+              name: vault-ca
+          extraVolumeMounts:
+          - name: lab-ca
+            mountPath: /lab
+            readOnly: true
         credentials:
           useSecret: true
           existingSecret: cloud-credentials
@@ -60,9 +65,14 @@ spec:
             config:
               region: us-east-1
               s3ForcePathStyle: 'true'
-              s3Url: http://minio.data.svc:9000
+              s3Url: https://minio.data.svc:9000
           volumeSnapshotLocation: []
           defaultVolumesToFsBackup: false
+          extraEnvVars:
+          - name: AWS_CA_BUNDLE
+            value: /lab/ca.crt
+          - name: SSL_CERT_FILE
+            value: /lab/ca.crt
         schedules:
           dev-metadata:
             schedule: 0 2 * * *
@@ -75,6 +85,35 @@ spec:
               - deployments
               - configmaps
               snapshotVolumes: false
+          dev-dump:
+            schedule: 0 3 * * *
+            template:
+              ttl: 168h0m0s
+              includedNamespaces:
+              - dev
+              includedResources:
+              - pods
+              - persistentvolumeclaims
+              labelSelector:
+                matchLabels:
+                  backup-scope: shop-dump
+              snapshotVolumes: false
+        rbac:
+          create: false
+          clusterAdministrator: false
+        serviceAccount:
+          server:
+            create: true
+            name: velero
+        upgradeCRDs: false
+        extraVolumes:
+        - name: lab-ca
+          configMap:
+            name: vault-ca
+        extraVolumeMounts:
+        - name: lab-ca
+          mountPath: /lab
+          readOnly: true
   syncPolicy:
     automated:
       selfHeal: true

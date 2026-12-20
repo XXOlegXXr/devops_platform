@@ -17,4 +17,10 @@ spec:
   syncPolicy:
     syncOptions:
     - ServerSideApply=true
+    - RespectIgnoreDifferences=true
     - SkipDryRunOnMissingResource=true
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      name: redis
+      jsonPointers: [/spec/template/metadata/annotations/lab.local~1secret-version]

@@ -22,7 +22,7 @@ provider "helm" {
 }
 
 resource "kubernetes_namespace_v1" "lab" {
-  for_each = toset(["argocd", "cert-manager", "dev", "prod", "data", "observability", "messaging", "security", "velero"])
+  for_each = toset(["argocd", "cert-manager", "dev", "prod", "data", "observability", "messaging", "security", "velero", "check"])
   metadata {
     name = each.key
   }

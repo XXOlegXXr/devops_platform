@@ -1,0 +1,53 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: shop-backup
+spec:
+  schedule: "0 1 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 900
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 1800
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app: shop-backup
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            fsGroup: 10001
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: pg-dump
+              image: postgres:17.7-alpine
+              command: [sh, -ec]
+              args:
+                - |
+                  umask 077
+                  pg_dump -h shop-rw -U shop -Fc shop -f /dump/staging
+                  pg_restore --list /dump/staging >/dev/null
+                  mv /dump/staging /dump/shop.dump
+                  date -u +%FT%TZ > /dump/completed
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities: {drop: [ALL]}
+              env:
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef: {name: pg-login, key: password}
+              resources:
+                requests: {cpu: 50m, memory: 96Mi}
+                limits: {cpu: 500m, memory: 384Mi}
+              volumeMounts:
+                - {name: dump, mountPath: /dump}
+          volumes:
+            - name: dump
+              persistentVolumeClaim: {claimName: shop-dump}
