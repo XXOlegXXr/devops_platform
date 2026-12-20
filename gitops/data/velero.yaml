@@ -16,6 +16,9 @@ spec:
     targetRevision: 12.2.1
     helm:
       valuesObject:
+        upgradeJobResources:
+          requests: {cpu: 20m, memory: 64Mi}
+          limits: {cpu: 250m, memory: 256Mi}
         resources:
           requests:
             cpu: 50m

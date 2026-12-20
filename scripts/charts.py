@@ -32,8 +32,20 @@ for name, ns, repo, chart, version, values in entries:
     if not archive.exists():
         failed.append(f"missing {archive}")
         continue
-    for op in [["lint"], ["template", name]]:
-        if subprocess.run(["helm", *op, str(archive), *args], stdout=subprocess.DEVNULL).returncode:
-            failed.append(f"{name} {op[0]}")
+    if subprocess.run(["helm", "lint", str(archive), *args], stdout=subprocess.DEVNULL).returncode:
+        failed.append(f"{name} lint")
+    rendered = subprocess.run(["helm", "template", name, str(archive), *args], stdout=subprocess.PIPE)
+    if rendered.returncode:
+        failed.append(f"{name} template")
+        continue
+    for doc in yaml.load_all(rendered.stdout, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)):
+        if not doc or doc["kind"] not in {"Deployment", "StatefulSet", "DaemonSet", "Job"}:
+            continue
+        pod = doc["spec"]["template"]["spec"]
+        for container in (pod.get("initContainers") or []) + pod["containers"]:
+            budget = container.get("resources") or {}
+            for field in ["requests", "limits"]:
+                if not {"cpu", "memory"}.issubset(budget.get(field, {})):
+                    failed.append(f"{name}/{container['name']} missing {field}")
 print("Helm upstream", len(entries), failed)
 sys.exit(bool(failed))

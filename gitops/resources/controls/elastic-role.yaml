@@ -1,0 +1,22 @@
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: log-role
+  namespace: observability
+spec:
+  secretStoreRef:
+    name: vault-reader
+    kind: SecretStore
+  target:
+    name: log-role
+    template:
+      data:
+        roles.yml: |
+          shop_writer:
+            cluster: [monitor]
+            indices:
+              - names: [shop-logs]
+                privileges: [auto_configure, create_index, write]
+  dataFrom:
+    - extract:
+        key: observability/elastic

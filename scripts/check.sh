@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -eu
+mkdir -p .tools
 .venv/bin/pytest -q
 for env in dev prod; do
   args=(-f charts/shop-app/values-$env.yaml)
@@ -7,6 +8,7 @@ for env in dev prod; do
   helm lint charts/shop-app "${args[@]}"
   helm template shop charts/shop-app "${args[@]}" >/dev/null
 done
+docker build --network host -t shop-app:check . >.tools/check-build.log 2>&1
 yamllint -d '{extends: relaxed, rules: {line-length: disable, truthy: disable, indentation: disable}}' gitops infra/restore infra/ansible infra/terraform/argo.yaml .github/workflows charts/shop-app/values*.yaml
 docker compose -f docker-compose.yml -f compose.wsl.yaml config -q
 docker build --network host -t lab/minio:2025-10-15 infra/minio >.tools/minio-check.log 2>&1
