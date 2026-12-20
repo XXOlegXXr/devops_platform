@@ -14,7 +14,7 @@
 
 Дії людини — Підготувати ключі, VM, DNS і CA.
 
-## 3. CI/CD: GitHub Actions, ghcr.io, оновлення тега в gitops/, Argo CD deploy key для приватного репозиторію.
+## 3. CI/CD: GitHub Actions, ghcr.io, PR з digest і SHA чарту в gitops/, Argo CD deploy key для приватного репозиторію.
 
 Приймання — PR проходить скани, dev отримує SHA, prod чекає дозволу.
 

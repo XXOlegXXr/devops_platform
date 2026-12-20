@@ -5,7 +5,7 @@
 ```mermaid
 flowchart LR
   CI[GitHub Actions] -->|scan, sign, SPDX| GHCR
-  CI -->|SHA| Git[Private Git]
+  CI -->|PR digest + SHA| Git[Private Git]
   Git -->|read-only| Argo[Argo CD]
   TF[Terraform] --> Argo
   Ansible --> K[k3s]
@@ -42,15 +42,16 @@ docker compose logs --tail=20 worker
 docker compose down
 ```
 
-Для VM почніть з [журналу і послідовності команд](docs/PROGRESS.md). Профілі вмикаються окремо. Dev автоматично синхронізується після bootstrap. Prod потребує GitHub environment review і ручного sync. Кластер ще не перевірено на VM.
+Для VM почніть з [журналу і послідовності команд](docs/PROGRESS.md). Профілі вмикаються окремо. GHCR приватний. Dev автоматично синхронізується після злиття PR з digest і SHA чарту. Prod потребує environment review, окремого PR і ручного sync. Кластер ще не перевірено на VM.
 
 ## Локальні перевірки
 
-Потрібні Python 3.12, системний PyYAML, Helm 3, Docker, yamllint і ansible-lint. Для Terraform 1.12.2 спочатку виконайте init з журналу. Чарти кешуються у .tools поза Git.
+Потрібні Python 3.12, системні PyYAML і jsonschema, Helm 3, Docker, yamllint і ansible-lint. Terraform 1.12.2 обов’язковий. Для інсталяції у .tools/tf додайте цей каталог до PATH. Чарти кешуються у .tools поза Git.
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
+terraform -chdir=infra/terraform init -backend=false -lockfile=readonly
 python3 scripts/charts.py --fetch
 POSTGRES_PASSWORD=$(openssl rand -hex 24) bash scripts/check.sh
 ```
@@ -59,7 +60,7 @@ POSTGRES_PASSWORD=$(openssl rand -hex 24) bash scripts/check.sh
 
 - [Вимоги](docs/REQUIREMENTS.md), [етапи](docs/STAGES.md), [архітектурні рішення](docs/adr)
 - [Доставка та відкат](docs/runbooks/ci.md), [профілі й RAM](docs/runbooks/profiles.md)
-- [Відновлення](docs/runbooks/restore.md), [інциденти](docs/runbooks/incidents.md), [k6](scripts/load.js)
+- [Ротація](docs/runbooks/rotation.md), [відновлення](docs/runbooks/restore.md), [інциденти](docs/runbooks/incidents.md), [k6](scripts/load.js)
 - [Докази з лабораторії](docs/screenshots/README.md)
 
 Один вузол і один диск обмежують доступність. Для аварійного відновлення після втрати VM потрібна незалежна зовнішня копія.

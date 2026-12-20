@@ -1,6 +1,6 @@
 # Профілі й RAM
 
-Root автоматично створює п’ять Application. Дочірні Application з’являються після ручного sync профілю. Для першого ввімкнення дотримуватись [порядку bootstrap](../PROGRESS.md). Після змін визначень дочірніх Application синхронізувати відповідний профіль повторно. Dev автоматично читає зміни чарту й images/dev.yaml, prod завжди ручний. Не видаляти Application каскадно. Усе нижче лише для виділеної лабораторії без навантаження. Не виконувати під час backup, міграції чи rotation.
+Root автоматично створює п’ять Application. Core автоматично синхронізує дочірні Application, інші профілі потребують ручного sync. Для першого ввімкнення дотримуватись [порядку bootstrap](../PROGRESS.md). Після змін визначень дочірніх Application синхронізувати відповідний профіль повторно. Dev відстежує погоджену пару SHA і digest, prod завжди ручний. Не видаляти Application каскадно. Усе нижче лише для виділеної лабораторії без навантаження. Не виконувати під час backup, міграції чи rotation.
 
 ## Core
 
@@ -126,3 +126,51 @@ kubectl get externalsecrets -A
 ```
 
 Після кожної зміни перевірити `kubectl top nodes`, `kubectl top pods -A` і `argocd app list`. Відновити sync профілю лише після завершення ручних пауз, інакше він може повернути політику self-heal.
+
+## Допустимі режими для 10 GiB
+
+До вимірювання це кандидати для перевірки. У кожному режимі залишати 1 GiB резерву. Якщо не вміщується, повернутися до попереднього режиму. Не запускати одночасно prod, Elastic та стек метрик.
+
+| Режим | Увімкнено | Що зупинити до запуску | Замір |
+|---|---|---|---|
+| Базовий | core dev, data, messaging, security | prod, observability | очікується |
+| Трейс | базовий і метрики з Tempo | prod, Elastic, MinIO, Velero | очікується |
+| Логи | dev API, PostgreSQL, Redis, security, ECK, Fluent Bit | prod, worker, Kafka, метрики, траси, MinIO, Velero | очікується |
+| Реліз | prod, PostgreSQL prod, Redis prod, Kafka, security | dev API і worker, observability, MinIO, Velero | очікується |
+| Відновлення | базовий та тестовий check | prod, observability, k6 | очікується |
+
+Не вимикати dev БД під час роботи CronJob. На час зупинки Velero щоденний RPO не гарантується. ResourceQuota обмежує dev до 2304 MiB запитів і 5 GiB лімітів, prod до 3072 MiB та 7 GiB. Це окремі обмеження namespace, вони не доводять достатність RAM усього вузла.
+
+Після 15 хвилин прогріву кожного режиму зібрати 20 замірів за 10 хвилин. При MemoryPressure, OOMKill або перевищенні бюджету зупинити додатковий профіль. Зафіксувати максимальний working set, запас за Allocatable і рестарти в PROGRESS.
+
+```bash
+read -rp 'Mode > ' mode
+kubectl get nodes -o custom-columns='NAME:.metadata.name,ALLOCATABLE:.status.allocatable.memory'
+kubectl get resourcequota -A
+for i in $(seq 1 20); do
+  date -u
+  kubectl top nodes
+  kubectl top pods -A --sort-by=memory
+  sleep 30
+done | tee ".tools/ram-$mode.log"
+kubectl get events -A --sort-by=.lastTimestamp | grep -Ei 'OOM|MemoryPressure|FailedScheduling|FailedCreate' || true
+```
+
+## Обслуговування єдиного вузла
+
+Погодити простій, перевірити незалежну копію й доступ через консоль. Зупинити k6 і записи. Призупинити shop за процедурою Core, зробити паузу для backup. Не застосовувати примусовий drain або видалення local-path томів. PDB prod може блокувати добровільні виселення. На єдиному вузлі немає куди переносити pod-и.
+
+```bash
+node=$(kubectl get nodes -o jsonpath='{.items[0].metadata.name}')
+argocd app set dump --sync-policy none
+kubectl -n dev patch cronjob shop-backup --type merge -p '{"spec":{"suspend":true}}'
+kubectl get pdb -A
+kubectl cordon "$node"
+# виконати обслуговування у консолі VM
+kubectl wait node/"$node" --for=condition=Ready --timeout=300s
+kubectl uncordon "$node"
+kubectl -n dev patch cronjob shop-backup --type merge -p '{"spec":{"suspend":false}}'
+kubectl get pods -A
+```
+
+Після uncordon повернути `argocd app set dump --sync-policy automated --self-heal`, виконати unseal Vault, перевірити БД і Kafka, відновити shop та перевірити свіжість резервної копії.

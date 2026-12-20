@@ -5,8 +5,8 @@
 | Етап | Статус | Реалізація та межа перевірки |
 |---|---|---|
 |1|[x]|MVP за повідомленням власника вже злитий. Локальна база platform-build — cf2fa2b.|
-|2|[~]|Роль node, namespace і LimitRange, Argo, Traefik, CA, п’ять Application. Потрібні Terraform і VM.|
-|3|[~]|PR, скани, GHCR, оновлення SHA, approval prod. Потрібні GitHub та ключ.|
+|2|[~]|Роль node, namespace і LimitRange, Argo, Traefik, CA, п’ять Application. Terraform validate пройдено, потрібна VM.|
+|3|[~]|PR, скани, GHCR, приватний digest і SHA чарту, approval prod. Потрібні GitHub та ключ.|
 |4|[~]|CNPG, Redis, локальний образ MinIO, PVC. Перевірити реплікацію та bucket.|
 |5|[~]|Prometheus, Grafana, ECK, Fluent Bit, OTLP/Tempo. Перевірити індекс, метрики й трейс.|
 |6|[~]|KRaft, KafkaUser/Topic, SCRAM TLS, exporter. Перевірити outbox і lag.|
@@ -15,6 +15,10 @@
 |9|[~]|README, діаграма, ADR, інструкції. Потрібні чотири знімки.|
 
 ## Локальні перевірки
+
+Після рев’ю 97f3fd5 повторно пройшли Terraform 1.12.2 init -backend=false -lockfile=readonly, fmt -check і validate, pytest 27/27, 4 тести GitOps, ansible-lint, yamllint, обидві Docker-збірки, Compose config, helm lint/template для обох середовищ і 13 зовнішніх чартів. Рендер Grafana відтворюється двічі без різниці. Перевірено 119 об’єктів через JSON Schema з CRD чартів, включно з Application й AppProject. Це не перевірка admission API, CEL або стандартних типів Kubernetes. HelmChartConfig постачається k3s і потребує окремої перевірки. Pod та CronJob перевіряються разом з контролерами. Test hooks Grafana і Fluent Bit вимкнено, для Vault застосовано skipTests як в Argo, так і при локальному рендері. Сканери CI, підпис, негативна перевірка та вимір RAM очікують людини.
+
+### Історія першого прогону до рев’ю
 
 | Етап | pytest | Зовнішні helm lint/template | Інші |
 |---|---:|---:|---|
@@ -27,7 +31,7 @@
 |8|27|13|OK|
 |9|27|13|OK|
 
-Інші — shop-app dev/prod lint і template, yamllint конфігурацій, ansible-lint offline, Docker build застосунку і Compose config з WSL override. Окрема збірка MinIO почалась після етапу 4, завершилась успішно і повторювалась з етапу 7. З етапу 8 перевіряємо також CPU/RAM контейнерів і init у Deployment, Job, DaemonSet і StatefulSet зовнішніх чартів. Для ресурсів операторів та sidecar діють специфікації CR і LimitRange. Попередження про застарілий API Starlette та DSA в оточенні Ansible. Terraform не встановлено на всіх етапах. Окремий ansible-playbook навіть для syntax-check виключено умовою прогону. Compose up, CI та кластерні тести не виконувались.
+Інші — shop-app dev/prod lint і template, yamllint конфігурацій, ansible-lint offline, Docker build застосунку і Compose config з WSL override. Окрема збірка MinIO почалась після етапу 4, завершилась успішно і повторювалась з етапу 7. З етапу 8 перевіряємо також CPU/RAM контейнерів і init у Deployment, Job, DaemonSet і StatefulSet зовнішніх чартів. Для ресурсів операторів та sidecar діють специфікації CR і LimitRange. Попередження про застарілий API Starlette та DSA в оточенні Ansible. У першому прогоні Terraform був відсутній. Цю прогалину закрито повторною перевіркою. Окремий ansible-playbook навіть для syntax-check виключено умовою прогону. Compose up, CI та кластерні тести не виконувались.
 
 ## Дії людини
 
@@ -35,18 +39,24 @@
 
 ### 1. Підготувати випуск
 
-Дотриматись [умов GitHub](runbooks/ci.md) до merge. Перевірити різницю з віддаленою main, особливо якщо етап 1 злитий squash. Після рев’ю злити PR через GitHub і зробити пакет публічним. Усі Application читають main.
+Для нового WSL підготувати інструменти з README, Terraform 1.12.2, Python 3.12 з PyYAML і jsonschema, gh, jq, Vault CLI, Argo CD CLI, kubectl і Docker. Зберегти зовнішню копію стану VM перед зміною конфігурації. Цей шлях розрахований на чисте встановлення. Якщо Argo вже запущений, не застосовувати закритий default до перенесення Application. Спершу створити дозволені AppProject, перенести дочірні Application і root та перевірити, що `argocd app list --project default` порожній. Для існуючого об’єкта default узгодити Helm ownership до terraform apply.
+
+Дотриматись [умов GitHub](runbooks/ci.md) до merge. Перевірити різницю з віддаленою main, особливо якщо етап 1 злитий squash. Після рев’ю злити PR через merge commit. Зберегти GHCR приватним. PR першого dev-релізу залишити відкритим до кроку 6.
 
 ```bash
 git fetch origin
 git diff --stat origin/main platform-build
 git push -u origin platform-build
 gh pr create --base main --head platform-build --title '2–9 Build lab platform' --body 'Review GitOps and approval settings before merge'
-# після merge та завершення dev promotion
+# після merge платформи, до merge dev promotion
 git switch main
 git pull --ff-only
 gh run list --workflow delivery.yaml --limit 5
 mkdir -p .tools
+python3 -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt
+export PATH="$PWD/.tools/tf:$PATH"
+terraform -chdir=infra/terraform init -backend=false -lockfile=readonly
 python3 scripts/charts.py --fetch
 POSTGRES_PASSWORD=$(openssl rand -hex 24) bash scripts/check.sh
 ```
@@ -81,10 +91,10 @@ Add-Content -Path "$env:windir\System32\drivers\etc\hosts" -Value "`n$vmAddress 
 
 ### 3. Terraform, Argo і CA
 
-Встановити Terraform 1.12.2 у WSL. Звірити провайдери і план, зберегти перевірений .terraform.lock.hcl окремим комітом. State містить чутливі дані. Використати приватний зашифрований диск.
+Встановити Terraform 1.12.2 у WSL. Звірити провайдери з уже закоміченим .terraform.lock.hcl і переглянути план. State містить чутливі дані. Використати приватний зашифрований диск.
 
 ```bash
-terraform -chdir=infra/terraform init
+terraform -chdir=infra/terraform init -lockfile=readonly
 terraform -chdir=infra/terraform fmt -check
 terraform -chdir=infra/terraform validate
 terraform -chdir=infra/terraform plan -out="$PWD/.tools/lab.plan"
@@ -103,13 +113,13 @@ argocd account update-password
 argocd repo add git@github.com:XXOlegXXr/devops_platform.git --ssh-private-key-path ~/.ssh/argo-lab
 kubectl apply -f gitops/root.yaml
 argocd app wait platform --sync --timeout 180
-argocd app sync core --resource argoproj.io:Application:cert-manager
+argocd app wait core --sync --timeout 300
 kubectl -n cert-manager wait deploy/cert-manager-webhook --for=condition=Available --timeout=180s
-argocd app sync core --resource argoproj.io:Application:network
+argocd app get network --refresh
 kubectl wait clusterissuer/lab-ca --for=condition=Ready --timeout=180s
 kubectl -n cert-manager get secret lab-root -o jsonpath='{.data.tls\.crt}' | base64 -d > .tools/lab.crt
 openssl x509 -in .tools/lab.crt -noout -fingerprint -sha256
-for ns in dev prod data observability velero; do
+for ns in dev prod data observability velero security; do
   kubectl -n "$ns" create configmap vault-ca --from-file=ca.crt=.tools/lab.crt --dry-run=client -o yaml | kubectl apply -f -
 done
 ```
@@ -136,20 +146,30 @@ export VAULT_TOKEN
 vault secrets enable -path=lab kv-v2
 vault auth enable kubernetes
 vault write auth/kubernetes/config kubernetes_host=https://kubernetes.default.svc:443
-for ns in dev prod data observability velero; do
+for ns in dev prod data observability velero security; do
   printf 'path "lab/data/%s/*" { capabilities = ["read"] }\n' "$ns" | vault policy write "read-$ns" -
   vault write "auth/kubernetes/role/$ns" bound_service_account_names=vault-reader bound_service_account_namespaces="$ns" audience=vault policies="read-$ns" ttl=15m
 done
 for ns in dev prod; do
   openssl rand -hex 24 | tr -d '\n' | vault kv put "lab/$ns/db" password=-
+  openssl rand -hex 24 | tr -d '\n' | vault kv put "lab/$ns/redis" password=-
 done
 openssl rand -hex 24 | tr -d '\n' | vault kv put lab/data/minio user=labadmin password=-
 openssl rand -hex 24 | tr -d '\n' | vault kv put lab/velero/s3 user=backupsvc password=-
 openssl rand -hex 24 | tr -d '\n' | vault kv put lab/observability/elastic password=-
+openssl rand -hex 24 | tr -d '\n' | vault kv put lab/observability/grafana password=-
+read -rp 'GHCR reader username > ' reader
+read -rsp 'GHCR read:packages token > ' package_token
+for ns in dev prod security; do
+  printf %s "$package_token" | vault kv put "lab/$ns/registry" username="$reader" token=-
+  kubectl -n "$ns" annotate externalsecret ghcr-read force-sync="$(date +%s)" --overwrite
+  kubectl -n "$ns" wait externalsecret/ghcr-read --for=condition=Ready --timeout=180s
+done
+unset package_token
 kubectl get secretstores,externalsecrets -A
 kubectl get clusterpolicy
 kubectl -n dev run rejected --image=busybox:latest --dry-run=server
-kubectl -n dev run rejected --image=busybox:1.37.0 --privileged --dry-run=server
+kubectl -n dev run rejected --image=busybox:1.37.0 --overrides='{"spec":{"containers":[{"name":"rejected","image":"busybox:1.37.0","securityContext":{"privileged":true}}]}}' --dry-run=server
 ```
 
 Останні дві проби мають отримати відмову Kyverno. Не перезаписувати вже створені секрети при повторному запуску. До кроку 5 очікується відсутність kafka-client. Якщо webhook ще не готовий, повторити sync controls. Для подальшої адміністрації налаштувати окрему обмежену роль Vault, відкликати bootstrap-токен після перевірки нового доступу.
@@ -172,9 +192,11 @@ for ns in dev prod; do
 done
 kubectl -n dev wait cluster.postgresql.cnpg.io/shop --for=condition=Ready --timeout=300s
 kubectl -n dev get externalsecrets,pods
+kubectl -n dev get resourcequota
+kubectl get appprojects -n argocd
 ```
 
-Для ротації SCRAM/CA повторити цикл і виконати `kubectl -n dev rollout restart deployment/shop-dev-app deployment/shop-dev-worker`. Для prod потрібне окреме погодження. Демонстрація репліки потребує додаткових 6 GiB диска. В dev після перевірки повернути одну копію.
+Для ротації SCRAM/CA повторити цикл після зміни Strimzi Secret. Перевірити автоматичне оновлення через [runbook ротації](runbooks/rotation.md). Для prod потрібне окреме погодження. Демонстрація репліки потребує додаткових 6 GiB диска. В dev після перевірки повернути одну копію.
 
 ```bash
 argocd app set db-dev --sync-policy none
@@ -187,26 +209,34 @@ argocd app set db-dev --sync-policy automated --self-heal
 
 ### 6. Застосунок і просування
 
+Перевірити Ready для політик і секретів, після цього погодити перший [dev PR](runbooks/ci.md). Для локальної перевірки GHCR створити тимчасовий Docker config у RAM. Не публікувати пакет.
+
 ```bash
-argocd app sync core
+git pull --ff-only
+export DOCKER_CONFIG=$(mktemp -d /dev/shm/docker.XXXXXX)
+vault kv get -field=token lab/dev/registry | docker login ghcr.io --username "$(vault kv get -field=username lab/dev/registry)" --password-stdin
+argocd app get core --hard-refresh
+argocd app wait core --sync --timeout 300
 argocd app wait shop-dev --health --timeout 300
 kubectl -n dev get ingress,certificate,hpa,pdb
 curl -fsS --cacert .tools/lab.crt https://shop-dev.lab.local/items -H 'Content-Type: application/json' -d '{"name":"demo","price":2}'
 curl -fsS --cacert .tools/lab.crt https://shop-dev.lab.local/items
 kubectl -n dev logs deploy/shop-dev-worker --tail=30
-tag=$(awk '/tag:/ {gsub(/"/,"",$2);print $2}' gitops/images/dev.yaml)
-ref="ghcr.io/xxolegxxr/shop-app:$tag"
+digest=$(python3 -c 'import yaml; print(yaml.safe_load(open("gitops/core/shop-dev.yaml"))["spec"]["source"]["helm"]["valuesObject"]["image"]["digest"])')
+ref="ghcr.io/xxolegxxr/shop-app@$digest"
 identity=https://github.com/XXOlegXXr/devops_platform/.github/workflows/delivery.yaml@refs/heads/main
 issuer=https://token.actions.githubusercontent.com
 cosign verify --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" "$ref"
 cosign verify-attestation --type spdxjson --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" "$ref"
 ```
 
-Для prod спочатку перевірити вільну RAM, вимкнути важкі демо, пройти [ручне погодження](runbooks/ci.md) і звірити SHA після promotion. Початковий демонстраційний тег 0.1.0 не розгортати.
+Для prod спочатку перевірити вільну RAM, вимкнути важкі демо, пройти [ручне погодження](runbooks/ci.md) і звірити SHA після promotion. До просування виконати [негативний admission-тест](runbooks/ci.md) і перевірити роль release. Перемкнути Argo CLI на release.
 
 ```bash
 git pull --ff-only
-grep -F "$tag" gitops/images/prod.yaml
+python3 scripts/release.py check-prod
+docker logout ghcr.io
+unset DOCKER_CONFIG
 argocd app sync db-prod
 kubectl -n prod wait cluster.postgresql.cnpg.io/shop --for=condition=Ready --timeout=300s
 argocd app get shop-prod --hard-refresh
@@ -215,16 +245,7 @@ argocd app wait shop-prod --health --timeout 300
 curl -fsS --cacert .tools/lab.crt https://shop-prod.lab.local/items
 ```
 
-Відкат через revert саме коміту зміни тега з review і ручною синхронізацією prod. Перед повторним запуском вимкнути prod за [інструкцією профілів](runbooks/profiles.md).
-
-```bash
-git switch -c revert-prod
-git revert "$(git log -1 --format=%H -- gitops/images/prod.yaml)"
-git push -u origin revert-prod
-gh pr create --base main --fill
-# після merge
-argocd app sync shop-prod
-```
+[Відкат](runbooks/ci.md) теж проходить через promotion. Вимкнути prod за [інструкцією профілів](runbooks/profiles.md). Для адміністрування інших профілів повернутись до адміністративного контексту через `argocd login localhost:8443 --username admin --insecure`.
 
 ### 7. Метрики, трейси і логи
 
@@ -234,7 +255,7 @@ argocd app sync shop-prod
 argocd app sync observability
 kubectl top nodes
 kubectl -n observability get pods,svc
-kubectl -n observability get secret metrics-grafana -o jsonpath='{.data.admin-password}' | base64 -d
+kubectl -n observability get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d
 kubectl -n observability port-forward svc/metrics-grafana 3000:80
 kubectl -n observability port-forward svc/metrics-kube-prometheus-st-prometheus 9090:9090
 ```
@@ -284,13 +305,14 @@ mkdir -p docs/screenshots
 |додатково Elastic, Kibana, Fluent Bit|2.5–3.3|
 |додатково prod з БД|1.0–2.2|
 
-Базова демонстрація dev з Kafka — 5.3–8.3 GiB з ОС. Трейси показувати з вимкненими MinIO, Velero і prod. Для логів також призупинити Kafka, worker і метрики. Не запускати всі профілі на піку. Виміри занести після прогріву.
+Базова демонстрація dev з Kafka — 5.3–8.3 GiB з ОС. Трейси показувати з вимкненими MinIO, Velero і prod. Для логів також призупинити Kafka, worker і метрики. Не запускати всі профілі на піку. Виміри занести після прогріву за [матрицею і процедурою обслуговування](runbooks/profiles.md).
 
 ## Відомі проблеми та TODO
 
 - Локальна origin/main під час старту вказувала на 214d338. Злиття етапу 1 прийнято зі слів власника. PR, push, реальні скріншоти, відновлення, інциденти й перевірка на VM залишені людині.
-- [k3s v1.35.11+k3s1](https://github.com/k3s-io/k3s/releases/tag/v1.35.11%2Bk3s1) та 13 пакетів чартів закріплені. TODO перевірити Terraform 1.12.2, provider lock, availability/digest контейнерів операторів, PostgreSQL, Elastic, CLI та сканерів перед розгортанням. Версія Traefik прив’язана до k3s. Перевірити CRD admission і сумісність із реальною версією кластера. Локальний Helm не моделює reconcile.
-- Single-node, local-path і MinIO на одному диску без DR. MinIO архівований. Перевірити залишок 80 GB, окремо вивантажити резервні копії, не експонувати S3. Заплановані щоденні метадані не включають БД. Логічний backup запускає людина.
-- Власник GitOps з правом зміни main має широкі права в кластері через default AppProject. Захистити гілку, перевірити GitHub plan для prod, політику підписів та ACL. NetworkPolicy охоплює shop і кеш. Внутрішній Redis без пароля, HTTP між сервісами для OTLP і MinIO. Платформа лише для ізольованої мережі лабораторії.
-- Відновлення Vault після reboot потребує unseal. Поновлення CA, ролей, Kafka Secret та перезапуск pod-ів після ротації ручні. При зміні адреси WSL перевірити правила UFW з консолі VM. Контролювати TTL сертифікатів і розмір індексу shop-logs. Вимкнені профілі дають OutOfSync та очікувані помилки експорту.
+- [k3s v1.35.11+k3s1](https://github.com/k3s-io/k3s/releases/tag/v1.35.11%2Bk3s1) та 13 пакетів чартів закріплені. TODO перевірити availability/digest контейнерів операторів, PostgreSQL, Elastic, CLI та сканерів перед розгортанням. Версія Traefik прив’язана до k3s. Перевірити CRD admission і сумісність із реальною версією кластера. Локальний Helm не моделює reconcile.
+- Single-node, local-path і MinIO на одному диску без DR. MinIO архівований. Перевірити залишок 80 GB, окремо вивантажити резервні копії, не експонувати S3. Щоденний дамп dev і Velero FSB потребують перевірки свіжості. Винесення на незалежний шифрований носій ручне. Цілі RPO 24 год і RTO 60 хв поки не доведені.
+- Bootstrap, infrastructure і security залишаються довіреними. Обмежити зміни main через rulesets і CODEOWNERS. Підтвердити права й доступність review для приватного GitHub. Обліковий запис release має тільки sync двох prod Application понад read-only. Локальний admin може обійти ці обмеження. Перевірити перехід з default AppProject до зміни прав існуючого кластера. Перевірити обмежений RBAC Velero і доступ node-agent до hostPath.
+- Redis захищений паролем і NetworkPolicy. Між pod-ами залишаються відкриті протоколи Redis та OTLP. Для MinIO TLS через lab-ca. Платформа лише для ізольованої мережі. Гілка не захищена, доки власник не застосує зовнішні налаштування.
+- Відновлення Vault після reboot потребує unseal. Перенесення SCRAM/CA до Vault ручне. Перезапуск shop і Redis через Kyverno потребує перевірки. Час синхронізації CNPG та ESO може різнитись. При зміні адреси WSL перевірити правила UFW з консолі VM. Контролювати TTL сертифікатів і розмір індексу shop-logs. Вимкнені профілі дають OutOfSync та очікувані помилки експорту.
 - ADR [02](adr/02.md), [03](adr/03.md), [04](adr/04.md), [05](adr/05.md), [06](adr/06.md), [07](adr/07.md), [08](adr/08.md) пояснюють вибір і обмеження компонентів.
