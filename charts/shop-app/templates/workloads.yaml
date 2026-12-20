@@ -23,6 +23,7 @@ spec:
       annotations:
         checksum/config: {{ toJson $.Values.config | sha256sum }}
     spec:
+      imagePullSecrets: {{ $.Values.imagePullSecrets | toJson }}
       automountServiceAccountToken: false
       {{- if $.Values.kafkaAuth }}
       volumes:
@@ -36,28 +37,9 @@ spec:
         runAsUser: 10001
         seccompProfile:
           type: RuntimeDefault
-      {{- if eq $component "app" }}
-      initContainers:
-        - name: migrate
-          image: {{ printf "%s:%s" $.Values.image.repository $.Values.image.tag | quote }}
-          imagePullPolicy: {{ $.Values.image.pullPolicy }}
-          securityContext:
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: ["ALL"]
-          command: ["alembic", "upgrade", "head"]
-          env:
-            - name: DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: {{ $.Values.existingSecret }}
-                  key: DATABASE_URL
-          resources:
-            {{- toYaml $settings.resources | nindent 12 }}
-      {{- end }}
       containers:
         - name: {{ $component }}
-          image: {{ printf "%s:%s" $.Values.image.repository $.Values.image.tag | quote }}
+          image: {{ include "shop.image" $ | quote }}
           imagePullPolicy: {{ $.Values.image.pullPolicy }}
           {{- if eq $component "worker" }}
           command: ["python", "-m", "app.worker"]
@@ -77,6 +59,11 @@ spec:
                 name: {{ $.Release.Name }}-config
           env:
             {{- if $.Values.kafkaAuth }}
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: redis-login
+                  key: url
             - name: KAFKA_PASSWORD
               valueFrom:
                 secretKeyRef:

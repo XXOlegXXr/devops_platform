@@ -8,6 +8,7 @@ worker:
   scaling:
     min: 2
     max: 5
+imagePullSecrets: [{name: ghcr-read}]
 kafkaAuth: true
 config:
   KAFKA_BOOTSTRAP_SERVERS: lab-kafka-bootstrap.messaging.svc:9093

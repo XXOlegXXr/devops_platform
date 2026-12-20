@@ -5,13 +5,14 @@ app:
     min: 1
     max: 2
   pdb:
-    maxUnavailable: 0
+    maxUnavailable: 1
 worker:
   scaling:
     min: 1
     max: 2
   pdb:
-    maxUnavailable: 0
+    maxUnavailable: 1
+imagePullSecrets: [{name: ghcr-read}]
 kafkaAuth: true
 config:
   KAFKA_BOOTSTRAP_SERVERS: lab-kafka-bootstrap.messaging.svc:9093

@@ -4,9 +4,12 @@ metadata:
   name: shop-boundary
 spec:
   podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
     matchExpressions:
     - key: app.kubernetes.io/component
-      operator: Exists
+      operator: In
+      values: [app, worker, migrate]
   policyTypes:
   - Ingress
   - Egress
@@ -76,9 +79,9 @@ spec:
   ingress:
   - from:
     - podSelector:
-        matchExpressions:
-        - key: app.kubernetes.io/component
-          operator: Exists
+        matchLabels:
+          app.kubernetes.io/instance: {{ .Release.Name }}
+          app.kubernetes.io/component: app
     ports:
     - port: 6379
       protocol: TCP

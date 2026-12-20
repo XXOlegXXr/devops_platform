@@ -1,4 +1,6 @@
 image:
+  digest: ""
+  private: false
   repository: shop-app
   tag: "0.1.0"
   pullPolicy: IfNotPresent
@@ -29,3 +31,4 @@ app: &defaults
     maxUnavailable: 1
 worker: *defaults
 kafkaAuth: false
+imagePullSecrets: []
