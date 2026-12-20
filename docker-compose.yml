@@ -1,6 +1,5 @@
 x-runtime: &runtime
   image: shop-app:0.1.0
-  build: .
   init: true
 
 services:
@@ -9,7 +8,7 @@ services:
     environment:
       POSTGRES_USER: shop
       POSTGRES_DB: shop
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shop_local_demo}
     volumes:
       - data:/var/lib/postgresql/data
     healthcheck:
@@ -27,12 +26,13 @@ services:
       retries: 20
 
   migrate:
+    pull_policy: never
     <<: *runtime
     command: ["alembic", "upgrade", "head"]
     healthcheck:
       disable: true
     environment:
-      DATABASE_URL: &database postgresql+psycopg://shop:${POSTGRES_PASSWORD}@postgres:5432/shop
+      DATABASE_URL: &database postgresql+psycopg://shop:${POSTGRES_PASSWORD:-shop_local_demo}@postgres:5432/shop
     depends_on:
       postgres:
         condition: service_healthy
@@ -54,6 +54,9 @@ services:
       retries: 30
 
   app:
+    build:
+      context: .
+      network: host
     <<: *runtime
     ports: ["127.0.0.1:8000:8000"]
     environment:
@@ -73,6 +76,7 @@ services:
         condition: service_healthy
 
   worker:
+    pull_policy: never
     <<: *runtime
     command: ["python", "-m", "app.worker"]
     ports: ["127.0.0.1:8001:8000"]
