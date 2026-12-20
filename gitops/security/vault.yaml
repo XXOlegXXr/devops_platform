@@ -6,7 +6,7 @@ metadata:
   labels:
     profile: security
 spec:
-  project: default
+  project: security
   destination:
     server: https://kubernetes.default.svc
     namespace: security

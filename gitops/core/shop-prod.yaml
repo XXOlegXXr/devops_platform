@@ -6,7 +6,7 @@ metadata:
   labels:
     profile: core
 spec:
-  project: default
+  project: prod
   destination:
     server: https://kubernetes.default.svc
     namespace: prod
