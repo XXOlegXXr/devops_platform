@@ -16,6 +16,7 @@ spec:
     targetRevision: 0.48.9
     helm:
       valuesObject:
+        testFramework: {enabled: false}
         resources:
           requests:
             cpu: 50m
