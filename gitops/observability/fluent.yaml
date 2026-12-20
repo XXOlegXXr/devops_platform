@@ -1,0 +1,68 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: fluent
+  namespace: argocd
+  labels:
+    profile: observability
+spec:
+  project: infrastructure
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  source:
+    repoURL: https://fluent.github.io/helm-charts
+    chart: fluent-bit
+    targetRevision: 0.48.9
+    helm:
+      valuesObject:
+        testFramework: {enabled: false}
+        resources:
+          requests:
+            cpu: 50m
+            memory: 48Mi
+          limits:
+            cpu: 500m
+            memory: 160Mi
+        env:
+        - name: ES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: log-writer
+              key: password
+        extraVolumes:
+        - name: ca
+          secret:
+            secretName: lab-es-http-certs-public
+        extraVolumeMounts:
+        - name: ca
+          mountPath: /certs
+          readOnly: true
+        config:
+          inputs: |
+            [INPUT]
+                Name tail
+                Path /var/log/containers/shop-*.log
+                Tag kube.*
+                multiline.parser docker, cri
+                Mem_Buf_Limit 10MB
+                Skip_Long_Lines On
+          outputs: |
+            [OUTPUT]
+                Name es
+                Match kube.*
+                Host lab-es-http.observability.svc
+                Port 9200
+                HTTP_User writer
+                HTTP_Passwd ${ES_PASSWORD}
+                tls On
+                tls.verify On
+                tls.verify_hostname On
+                tls.ca_file /certs/ca.crt
+                Index shop-logs
+                Suppress_Type_Name On
+                Generate_ID On
+  syncPolicy:
+    syncOptions:
+    - ServerSideApply=true
+    - SkipDryRunOnMissingResource=true

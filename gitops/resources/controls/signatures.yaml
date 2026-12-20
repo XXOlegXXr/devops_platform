@@ -1,0 +1,49 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: signed-shop
+spec:
+  background: false
+  webhookConfiguration:
+    failurePolicy: Fail
+    timeoutSeconds: 30
+  rules:
+    - name: trusted-shop-image
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaces: [dev, prod]
+              selector:
+                matchExpressions:
+                  - key: app.kubernetes.io/instance
+                    operator: In
+                    values: [shop-dev, shop-prod]
+      validate:
+        failureAction: Enforce
+        message: Shop workloads must use immutable GHCR digests.
+        foreach:
+          - list: "request.object.spec.[containers, initContainers][]"
+            pattern:
+              image: "ghcr.io/xxolegxxr/shop-app@sha256:*"
+    - name: verify-shop
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaces: [dev, prod]
+      verifyImages:
+        - imageReferences:
+            - "ghcr.io/xxolegxxr/shop-app:*"
+            - "ghcr.io/xxolegxxr/shop-app@*"
+          failureAction: Enforce
+          required: true
+          mutateDigest: false
+          verifyDigest: true
+          attestors:
+            - entries:
+                - keyless:
+                    issuer: https://token.actions.githubusercontent.com
+                    subject: https://github.com/XXOlegXXr/devops_platform/.github/workflows/delivery.yaml@refs/heads/main
+                    rekor:
+                      url: https://rekor.sigstore.dev

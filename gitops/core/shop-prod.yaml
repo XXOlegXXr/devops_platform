@@ -1,0 +1,35 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: shop-prod
+  namespace: argocd
+  labels:
+    profile: core
+spec:
+  project: prod
+  source:
+    repoURL: git@github.com:XXOlegXXr/devops_platform.git
+    targetRevision: c0e171a1f20b731c97df30726452681c32b4bc52
+    path: charts/shop-app
+    helm:
+      valueFiles:
+      - values-prod.yaml
+      valuesObject:
+        enabled: false
+        image:
+          private: true
+          repository: ghcr.io/xxolegxxr/shop-app
+          digest: ''
+  syncPolicy:
+    syncOptions:
+    - ServerSideApply=true
+    - RespectIgnoreDifferences=true
+  destination:
+    namespace: prod
+    server: https://kubernetes.default.svc
+  ignoreDifferences:
+  - group: apps
+    kind: Deployment
+    jsonPointers:
+    - /spec/replicas
+    - /spec/template/metadata/annotations/lab.local~1secret-version

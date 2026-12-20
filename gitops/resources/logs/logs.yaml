@@ -1,0 +1,63 @@
+apiVersion: elasticsearch.k8s.elastic.co/v1
+kind: Elasticsearch
+metadata:
+  name: lab
+spec:
+  version: 9.2.3
+  auth:
+    fileRealm:
+    - secretName: log-writer
+    roles:
+    - secretName: log-role
+  nodeSets:
+  - name: single
+    count: 1
+    config:
+      node.store.allow_mmap: false
+    podTemplate:
+      spec:
+        containers:
+        - name: elasticsearch
+          resources:
+            requests:
+              cpu: 300m
+              memory: 1400Mi
+            limits:
+              cpu: 500m
+              memory: 2Gi
+          env:
+          - name: ES_JAVA_OPTS
+            value: -Xms1g -Xmx1g
+    volumeClaimTemplates:
+    - metadata:
+        name: elasticsearch-data
+      spec:
+        accessModes:
+        - ReadWriteOnce
+        resources:
+          requests:
+            storage: 5Gi
+---
+apiVersion: kibana.k8s.elastic.co/v1
+kind: Kibana
+metadata:
+  name: lab
+spec:
+  version: 9.2.3
+  count: 1
+  elasticsearchRef:
+    name: lab
+  podTemplate:
+    spec:
+      containers:
+      - name: kibana
+        resources:
+          requests:
+            cpu: 50m
+            memory: 384Mi
+          limits:
+            cpu: 500m
+            memory: 896Mi
+        env:
+        - name: NODE_OPTIONS
+          value: --max-old-space-size=512

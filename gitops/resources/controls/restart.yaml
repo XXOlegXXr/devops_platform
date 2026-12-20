@@ -1,0 +1,73 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: restart-shop
+spec:
+  background: false
+  rules:
+  - name: rotate-shop
+    match:
+      any:
+      - resources:
+          kinds:
+          - Secret
+          operations:
+          - UPDATE
+          namespaces:
+          - dev
+          - prod
+          names:
+          - shop-credentials
+          - kafka-client
+          - redis-login
+    preconditions:
+      all:
+      - key: '{{ request.object.data }}'
+        operator: NotEquals
+        value: '{{ request.oldObject.data }}'
+    mutate:
+      targets:
+      - apiVersion: apps/v1
+        kind: Deployment
+        name: shop-{{ request.namespace }}-app
+        namespace: '{{ request.namespace }}'
+      - apiVersion: apps/v1
+        kind: Deployment
+        name: shop-{{ request.namespace }}-worker
+        namespace: '{{ request.namespace }}'
+      patchStrategicMerge:
+        spec:
+          template:
+            metadata:
+              annotations:
+                lab.local/secret-version: '{{ request.object.metadata.resourceVersion }}'
+  - name: rotate-redis
+    match:
+      any:
+      - resources:
+          kinds:
+          - Secret
+          operations:
+          - UPDATE
+          namespaces:
+          - dev
+          - prod
+          names:
+          - redis-login
+    preconditions:
+      all:
+      - key: '{{ request.object.data }}'
+        operator: NotEquals
+        value: '{{ request.oldObject.data }}'
+    mutate:
+      targets:
+      - apiVersion: apps/v1
+        kind: Deployment
+        name: redis
+        namespace: '{{ request.namespace }}'
+      patchStrategicMerge:
+        spec:
+          template:
+            metadata:
+              annotations:
+                lab.local/secret-version: '{{ request.object.metadata.resourceVersion }}'

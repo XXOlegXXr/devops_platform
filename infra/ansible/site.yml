@@ -1,0 +1,6 @@
+---
+- name: Prepare single-node lab
+  hosts: lab
+  become: true
+  roles:
+    - node

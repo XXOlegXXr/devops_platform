@@ -1,0 +1,92 @@
+---
+- name: Patch Ubuntu and install host tools
+  ansible.builtin.apt:
+    update_cache: true
+    upgrade: safe
+    name: [curl, ufw, fail2ban, unattended-upgrades, openssl]
+- name: Enable protection
+  ansible.builtin.service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: [fail2ban, unattended-upgrades]
+- name: Require public key access
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/00-lab.conf
+    mode: "0644"
+    content: |
+      PermitRootLogin no
+      AuthenticationMethods publickey
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+    validate: /usr/sbin/sshd -t -f %s
+  notify: Reload SSH
+- name: Identify SSH source before sudo filters environment
+  become: false
+  ansible.builtin.command: printenv SSH_CONNECTION
+  register: node_connection
+  changed_when: false
+- name: Allow controller and local pod networks before enabling firewall
+  ansible.builtin.command: "ufw {{ item }}"
+  register: node_firewall
+  changed_when: "'added' in node_firewall.stdout or 'updated' in node_firewall.stdout"
+  loop:
+    - "allow from {{ node_connection.stdout.split()[0] }} to any port 22 proto tcp"
+    - "allow from {{ node_connection.stdout.split()[0] }} to any port 6443 proto tcp"
+    - allow 80/tcp
+    - allow 443/tcp
+    - allow from 10.42.0.0/16
+    - allow from 10.43.0.0/16
+    - route allow in on cni0
+    - route allow out on cni0
+    - --force enable
+- name: Set Elasticsearch map count
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/90-lab.conf
+    mode: "0644"
+    content: "vm.max_map_count=1048576\n"
+- name: Apply map count
+  ansible.builtin.command: sysctl -p /etc/sysctl.d/90-lab.conf
+  changed_when: false
+- name: Prepare K3s settings
+  ansible.builtin.file:
+    path: /etc/rancher/k3s
+    state: directory
+    mode: "0700"
+- name: Enforce server settings regardless of installed version
+  ansible.builtin.copy:
+    dest: /etc/rancher/k3s/config.yaml
+    mode: "0600"
+    content: |
+      tls-san:
+        - "{{ ansible_host }}"
+      secrets-encryption: true
+  notify: Restart K3s
+- name: Fetch pinned installer
+  ansible.builtin.get_url:
+    url: "https://raw.githubusercontent.com/k3s-io/k3s/{{ node_version }}/install.sh"
+    checksum: sha256:8598e002e61d658fed7b7542fc6d2c66d8da6eae69e088830105d2ee1ffb6d91
+    dest: /usr/local/sbin/install-k3s
+    mode: "0700"
+- name: Read installed version
+  ansible.builtin.command: /usr/local/bin/k3s --version
+  register: node_current
+  failed_when: false
+  changed_when: false
+- name: Detect legacy server flag overrides
+  ansible.builtin.slurp:
+    src: /etc/systemd/system/k3s.service
+  register: node_unit
+  failed_when: false
+  changed_when: false
+- name: Install K3s with bundled Traefik
+  ansible.builtin.command: /usr/local/sbin/install-k3s server
+  environment:
+    INSTALL_K3S_SKIP_START: "true"
+    INSTALL_K3S_VERSION: "{{ node_version }}"
+  when: >-
+    node_version not in node_current.stdout | default('') or
+    '--tls-san' in (node_unit.content | default('') | b64decode) or '--secrets-encryption' in (node_unit.content | default('') | b64decode) or
+    'traefik' in (node_unit.content | default('') | b64decode)
+  notify: Restart K3s
+  changed_when: true

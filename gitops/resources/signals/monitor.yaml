@@ -1,0 +1,56 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: shop
+spec:
+  namespaceSelector:
+    matchNames:
+    - dev
+    - prod
+  selector:
+    matchExpressions:
+    - key: app.kubernetes.io/component
+      operator: In
+      values:
+      - app
+      - worker
+  podMetricsEndpoints:
+  - port: http
+    path: /metrics
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: shop
+spec:
+  groups:
+  - name: lab
+    rules:
+    - alert: ShopCrash
+      expr: increase(kube_pod_container_status_restarts_total{namespace=~"dev|prod"}[5m]) > 0
+      for: 2m
+      labels:
+        severity: warning
+      annotations:
+        summary: ShopCrash in lab
+    - alert: DiskFull
+      expr: node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"} < 0.15
+      for: 2m
+      labels:
+        severity: warning
+      annotations:
+        summary: DiskFull in lab
+    - alert: ShopErrors
+      expr: sum(rate(shop_requests_total{status=~"5.."}[5m])) > 0
+      for: 2m
+      labels:
+        severity: warning
+      annotations:
+        summary: ShopErrors in lab
+    - alert: KafkaLag
+      expr: max(kafka_consumergroup_lag) > 20
+      for: 2m
+      labels:
+        severity: warning
+      annotations:
+        summary: KafkaLag in lab

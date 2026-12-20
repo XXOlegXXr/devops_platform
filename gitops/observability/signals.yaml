@@ -1,0 +1,26 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: signals
+  namespace: argocd
+  labels:
+    profile: observability
+spec:
+  project: infrastructure
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  source:
+    repoURL: git@github.com:XXOlegXXr/devops_platform.git
+    targetRevision: main
+    path: gitops/resources/signals
+  syncPolicy:
+    retry:
+      limit: 8
+      backoff: {duration: 10s, factor: 2, maxDuration: 3m}
+    automated:
+      selfHeal: true
+      prune: false
+    syncOptions:
+    - ServerSideApply=true
+    - SkipDryRunOnMissingResource=true

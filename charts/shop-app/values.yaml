@@ -1,0 +1,35 @@
+enabled: true
+image:
+  digest: ""
+  private: false
+  repository: shop-app
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+existingSecret: shop-credentials
+ingress:
+  paths: ["/items"]
+  className: traefik
+  host: shop.lab.local
+config:
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  KAFKA_TOPIC: item.created
+  KAFKA_GROUP: shop-worker
+  REDIS_URL: redis://redis:6379/0
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel.observability.svc:4318
+app: &defaults
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 384Mi
+  scaling:
+    min: 1
+    max: 3
+    cpu: 75
+  pdb:
+    maxUnavailable: 1
+worker: *defaults
+kafkaAuth: false
+imagePullSecrets: []

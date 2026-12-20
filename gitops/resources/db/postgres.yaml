@@ -1,0 +1,29 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: shop
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.7-standard-bookworm
+  storage:
+    size: 6Gi
+  resources:
+    requests:
+      cpu: 50m
+      memory: 192Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  bootstrap:
+    initdb:
+      database: shop
+      owner: shop
+      secret:
+        name: pg-login
+  managed:
+    roles:
+    - name: shop
+      ensure: present
+      login: true
+      passwordSecret:
+        name: pg-login

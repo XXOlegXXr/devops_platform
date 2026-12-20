@@ -1,0 +1,129 @@
+{{- if .Values.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-config
+data:
+  {{- toYaml .Values.config | nindent 2 }}
+{{ range $component := list "app" "worker" }}
+{{- $settings := index $.Values $component }}
+{{- $name := printf "%s-%s" $.Release.Name $component }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  selector:
+    matchLabels: &labels
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+      app.kubernetes.io/component: {{ $component }}
+  template:
+    metadata:
+      labels: *labels
+      annotations:
+        checksum/config: {{ toJson $.Values.config | sha256sum }}
+    spec:
+      imagePullSecrets: {{ $.Values.imagePullSecrets | toJson }}
+      automountServiceAccountToken: false
+      {{- if $.Values.kafkaAuth }}
+      volumes:
+        - name: kafka-ca
+          secret:
+            secretName: kafka-client
+            items: [{key: ca.crt, path: ca.crt}]
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: {{ $component }}
+          image: {{ include "shop.image" $ | quote }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          {{- if eq $component "worker" }}
+          command: ["python", "-m", "app.worker"]
+          {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          {{- if $.Values.kafkaAuth }}
+          volumeMounts:
+            - name: kafka-ca
+              mountPath: /etc/shop/kafka
+              readOnly: true
+          {{- end }}
+          envFrom:
+            - configMapRef:
+                name: {{ $.Release.Name }}-config
+          env:
+            {{- if $.Values.kafkaAuth }}
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: redis-login
+                  key: url
+            - name: KAFKA_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: kafka-client
+                  key: password
+            {{- end }}
+            - name: OTEL_SERVICE_NAME
+              value: {{ $name }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.existingSecret }}
+                  key: DATABASE_URL
+          ports:
+            - name: http
+              containerPort: 8000
+          readinessProbe:
+            httpGet:
+              path: {{ ternary "/ready" "/health" (eq $component "app") }}
+              port: http
+            timeoutSeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          resources:
+            {{- toYaml $settings.resources | nindent 12 }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $name }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $name }}
+  minReplicas: {{ $settings.scaling.min }}
+  maxReplicas: {{ $settings.scaling.max }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $settings.scaling.cpu }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+spec:
+  maxUnavailable: {{ $settings.pdb.maxUnavailable }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+      app.kubernetes.io/component: {{ $component }}
+{{ end }}
+{{- end }}

@@ -1,0 +1,123 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: velero
+  namespace: argocd
+  labels:
+    profile: data
+spec:
+  project: infrastructure
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: velero
+  source:
+    repoURL: https://vmware-tanzu.github.io/helm-charts
+    chart: velero
+    targetRevision: 12.2.1
+    helm:
+      valuesObject:
+        resources:
+          requests:
+            cpu: 50m
+            memory: 96Mi
+          limits:
+            cpu: 500m
+            memory: 384Mi
+        deployNodeAgent: true
+        nodeAgent:
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi
+          extraVolumes:
+          - name: lab-ca
+            configMap:
+              name: vault-ca
+          extraVolumeMounts:
+          - name: lab-ca
+            mountPath: /lab
+            readOnly: true
+        credentials:
+          useSecret: true
+          existingSecret: cloud-credentials
+        snapshotsEnabled: false
+        initContainers:
+        - name: aws
+          image: velero/velero-plugin-for-aws:v1.14.0
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi
+          volumeMounts:
+          - name: plugins
+            mountPath: /target
+        configuration:
+          backupStorageLocation:
+          - name: default
+            provider: aws
+            bucket: velero
+            config:
+              region: us-east-1
+              s3ForcePathStyle: 'true'
+              s3Url: https://minio.data.svc:9000
+          volumeSnapshotLocation: []
+          defaultVolumesToFsBackup: false
+          extraEnvVars:
+          - name: AWS_CA_BUNDLE
+            value: /lab/ca.crt
+          - name: SSL_CERT_FILE
+            value: /lab/ca.crt
+        schedules:
+          dev-metadata:
+            schedule: 0 2 * * *
+            template:
+              ttl: 72h0m0s
+              includedNamespaces:
+              - dev
+              includedResources:
+              - services
+              - deployments
+              - configmaps
+              snapshotVolumes: false
+          dev-dump:
+            schedule: 0 3 * * *
+            template:
+              ttl: 168h0m0s
+              includedNamespaces:
+              - dev
+              includedResources:
+              - pods
+              - persistentvolumeclaims
+              labelSelector:
+                matchLabels:
+                  backup-scope: shop-dump
+              snapshotVolumes: false
+        rbac:
+          create: false
+          clusterAdministrator: false
+        serviceAccount:
+          server:
+            create: true
+            name: velero
+        upgradeCRDs: false
+        extraVolumes:
+        - name: lab-ca
+          configMap:
+            name: vault-ca
+        extraVolumeMounts:
+        - name: lab-ca
+          mountPath: /lab
+          readOnly: true
+  syncPolicy:
+    automated:
+      selfHeal: true
+      prune: false
+    syncOptions:
+    - ServerSideApply=true
+    - SkipDryRunOnMissingResource=true

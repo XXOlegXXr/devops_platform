@@ -1,0 +1,26 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: db-prod
+  namespace: argocd
+  labels:
+    profile: data
+spec:
+  project: prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: prod
+  source:
+    repoURL: git@github.com:XXOlegXXr/devops_platform.git
+    targetRevision: main
+    path: gitops/resources/db
+  syncPolicy:
+    syncOptions:
+    - ServerSideApply=true
+    - RespectIgnoreDifferences=true
+    - SkipDryRunOnMissingResource=true
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      name: redis
+      jsonPointers: [/spec/template/metadata/annotations/lab.local~1secret-version]

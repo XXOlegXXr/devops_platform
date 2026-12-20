@@ -1,0 +1,83 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shop-dashboard
+  labels:
+    grafana_dashboard: '1'
+data:
+  shop.json: |-
+    {
+      "title": "Shop operations",
+      "uid": "shop",
+      "schemaVersion": 39,
+      "panels": [
+        {
+          "title": "Requests/s",
+          "id": 1,
+          "type": "timeseries",
+          "targets": [
+            {
+              "expr": "sum by(status)(rate(shop_requests_total[5m]))",
+              "refId": "A"
+            }
+          ],
+          "gridPos": {
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 8
+          }
+        },
+        {
+          "title": "Consumer lag",
+          "id": 2,
+          "type": "timeseries",
+          "targets": [
+            {
+              "expr": "sum by(consumergroup)(kafka_consumergroup_lag)",
+              "refId": "A"
+            }
+          ],
+          "gridPos": {
+            "x": 12,
+            "y": 0,
+            "w": 12,
+            "h": 8
+          }
+        },
+        {
+          "title": "Free disk",
+          "id": 3,
+          "type": "timeseries",
+          "targets": [
+            {
+              "expr": "node_filesystem_avail_bytes{mountpoint=\"/\"}",
+              "refId": "A"
+            }
+          ],
+          "gridPos": {
+            "x": 0,
+            "y": 8,
+            "w": 12,
+            "h": 8
+          }
+        },
+        {
+          "title": "Restarts",
+          "id": 4,
+          "type": "timeseries",
+          "targets": [
+            {
+              "expr": "increase(kube_pod_container_status_restarts_total{namespace=~\"dev|prod\"}[5m])",
+              "refId": "A"
+            }
+          ],
+          "gridPos": {
+            "x": 12,
+            "y": 8,
+            "w": 12,
+            "h": 8
+          }
+        }
+      ]
+    }

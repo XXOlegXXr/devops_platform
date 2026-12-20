@@ -1,0 +1,32 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: db-dev
+  namespace: argocd
+  labels:
+    profile: data
+spec:
+  project: dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dev
+  source:
+    repoURL: git@github.com:XXOlegXXr/devops_platform.git
+    targetRevision: main
+    path: gitops/resources/db
+  syncPolicy:
+    retry:
+      limit: 8
+      backoff: {duration: 10s, factor: 2, maxDuration: 3m}
+    automated:
+      selfHeal: true
+      prune: false
+    syncOptions:
+    - ServerSideApply=true
+    - RespectIgnoreDifferences=true
+    - SkipDryRunOnMissingResource=true
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      name: redis
+      jsonPointers: [/spec/template/metadata/annotations/lab.local~1secret-version]

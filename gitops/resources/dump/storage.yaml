@@ -1,0 +1,59 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: shop-dump
+  labels:
+    backup-scope: shop-dump
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: shop-dump
+  annotations:
+    backup.velero.io/backup-volumes: dump
+  labels:
+    backup-scope: shop-dump
+spec:
+  automountServiceAccountToken: false
+  securityContext:
+    fsGroup: 10001
+    runAsUser: 10001
+    runAsNonRoot: true
+  containers:
+  - name: dump
+    image: postgres:17.7-alpine
+    command:
+    - sleep
+    - infinity
+    volumeMounts:
+    - name: dump
+      mountPath: /dump
+    resources:
+      requests:
+        cpu: 50m
+        memory: 96Mi
+      limits:
+        cpu: 500m
+        memory: 384Mi
+    readinessProbe:
+      exec:
+        command:
+        - test
+        - -w
+        - /dump
+    livenessProbe:
+      exec:
+        command:
+        - test
+        - -d
+        - /dump
+  volumes:
+  - name: dump
+    persistentVolumeClaim:
+      claimName: shop-dump
