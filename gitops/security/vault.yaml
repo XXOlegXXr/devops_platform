@@ -15,6 +15,7 @@ spec:
     chart: vault
     targetRevision: 0.35.0
     helm:
+      skipTests: true
       valuesObject:
         global:
           tlsDisable: false

@@ -16,6 +16,7 @@ spec:
     targetRevision: 3.10.0
     helm:
       valuesObject:
+        existingImagePullSecrets: [ghcr-read]
         admissionController:
           container:
             resources:

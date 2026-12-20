@@ -33,6 +33,7 @@ spec:
         image: redis:7.4.7-alpine
         args:
         - redis-server
+        - /auth/redis.conf
         - --maxmemory
         - 64mb
         - --maxmemory-policy
@@ -59,3 +60,20 @@ spec:
             - redis-cli
             - ping
           initialDelaySeconds: 30
+        volumeMounts:
+        - name: auth
+          mountPath: /auth
+          readOnly: true
+        env:
+        - name: REDISCLI_AUTH
+          valueFrom:
+            secretKeyRef:
+              name: redis-login
+              key: password
+      volumes:
+      - name: auth
+        secret:
+          secretName: redis-login
+          items:
+          - key: redis.conf
+            path: redis.conf
