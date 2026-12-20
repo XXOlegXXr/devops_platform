@@ -1,0 +1,81 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: velero
+  namespace: argocd
+  labels:
+    profile: data
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: velero
+  source:
+    repoURL: https://vmware-tanzu.github.io/helm-charts
+    chart: velero
+    targetRevision: 12.2.1
+    helm:
+      valuesObject:
+        resources:
+          requests:
+            cpu: 50m
+            memory: 96Mi
+          limits:
+            cpu: 500m
+            memory: 384Mi
+        deployNodeAgent: true
+        nodeAgent:
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi
+        credentials:
+          useSecret: true
+          existingSecret: cloud-credentials
+        snapshotsEnabled: false
+        initContainers:
+        - name: aws
+          image: velero/velero-plugin-for-aws:v1.14.0
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi
+          volumeMounts:
+          - name: plugins
+            mountPath: /target
+        configuration:
+          backupStorageLocation:
+          - name: default
+            provider: aws
+            bucket: velero
+            config:
+              region: us-east-1
+              s3ForcePathStyle: 'true'
+              s3Url: http://minio.data.svc:9000
+          volumeSnapshotLocation: []
+          defaultVolumesToFsBackup: false
+        schedules:
+          dev-metadata:
+            schedule: 0 2 * * *
+            template:
+              ttl: 72h0m0s
+              includedNamespaces:
+              - dev
+              includedResources:
+              - services
+              - deployments
+              - configmaps
+              snapshotVolumes: false
+  syncPolicy:
+    automated:
+      selfHeal: true
+      prune: false
+    syncOptions:
+    - ServerSideApply=true
+    - SkipDryRunOnMissingResource=true
