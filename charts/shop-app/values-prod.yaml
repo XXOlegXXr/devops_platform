@@ -8,3 +8,9 @@ worker:
   scaling:
     min: 2
     max: 5
+kafkaAuth: true
+config:
+  KAFKA_BOOTSTRAP_SERVERS: lab-kafka-bootstrap.messaging.svc:9093
+  KAFKA_TOPIC: item.created.prod
+  KAFKA_GROUP: shop-worker-prod
+  KAFKA_USERNAME: shop-prod

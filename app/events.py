@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.kafka_config import kafka_security
 from app.models import Outbox
 
 
@@ -55,6 +56,7 @@ def relay(engine, stop):
                 if producer is None:
                     producer = KafkaProducer(
                         bootstrap_servers=os.environ["KAFKA_BOOTSTRAP_SERVERS"],
+                        **kafka_security(),
                         acks="all", retries=3, max_block_ms=5000,
                     )
                 if not deliver_one(engine, producer):

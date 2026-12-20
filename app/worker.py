@@ -12,6 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.database import database_engine
 from app.events import Created
+from app.kafka_config import kafka_security
 from app.models import ProcessedEvent
 from app.telemetry import configure
 
@@ -69,6 +70,7 @@ def main():
     consumer = KafkaConsumer(
         os.environ["KAFKA_TOPIC"],
         bootstrap_servers=os.environ["KAFKA_BOOTSTRAP_SERVERS"],
+        **kafka_security(),
         group_id=os.environ["KAFKA_GROUP"],
         auto_offset_reset="earliest",
         enable_auto_commit=False,

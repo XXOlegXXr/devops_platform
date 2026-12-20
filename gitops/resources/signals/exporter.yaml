@@ -1,0 +1,13 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: kafka
+spec:
+  namespaceSelector:
+    matchNames:
+    - messaging
+  selector:
+    matchLabels:
+      strimzi.io/name: lab-kafka-exporter
+  podMetricsEndpoints:
+  - port: tcp-prometheus

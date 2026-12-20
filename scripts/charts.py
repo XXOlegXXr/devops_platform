@@ -23,7 +23,8 @@ for path in pathlib.Path("gitops").glob("*/*.yaml"):
 
 failed = []
 for name, ns, repo, chart, version, values in entries:
-    archive = cache / f"{chart}-{version}.tgz"
+    prefix = "strimzi-kafka-operator-helm-3-chart" if chart == "strimzi-kafka-operator" else chart
+    archive = cache / f"{prefix}-{version}.tgz"
     args = ["-n", ns, "-f", str(values), "--kube-version", "1.35.0"]
     if not archive.exists() and "--fetch" in sys.argv:
         subprocess.run(["helm", "template", name, chart, "--repo", repo, "--version", version,

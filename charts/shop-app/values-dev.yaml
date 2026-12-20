@@ -12,3 +12,9 @@ worker:
     max: 2
   pdb:
     maxUnavailable: 0
+kafkaAuth: true
+config:
+  KAFKA_BOOTSTRAP_SERVERS: lab-kafka-bootstrap.messaging.svc:9093
+  KAFKA_TOPIC: item.created.dev
+  KAFKA_GROUP: shop-worker-dev
+  KAFKA_USERNAME: shop-dev

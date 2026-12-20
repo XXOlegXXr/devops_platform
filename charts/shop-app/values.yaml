@@ -28,3 +28,4 @@ app: &defaults
   pdb:
     maxUnavailable: 1
 worker: *defaults
+kafkaAuth: false

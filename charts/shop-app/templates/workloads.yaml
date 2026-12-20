@@ -24,6 +24,13 @@ spec:
         checksum/config: {{ toJson $.Values.config | sha256sum }}
     spec:
       automountServiceAccountToken: false
+      {{- if $.Values.kafkaAuth }}
+      volumes:
+        - name: kafka-ca
+          secret:
+            secretName: kafka-client
+            items: [{key: ca.crt, path: ca.crt}]
+      {{- end }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -59,10 +66,23 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
+          {{- if $.Values.kafkaAuth }}
+          volumeMounts:
+            - name: kafka-ca
+              mountPath: /etc/shop/kafka
+              readOnly: true
+          {{- end }}
           envFrom:
             - configMapRef:
                 name: {{ $.Release.Name }}-config
           env:
+            {{- if $.Values.kafkaAuth }}
+            - name: KAFKA_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: kafka-client
+                  key: password
+            {{- end }}
             - name: OTEL_SERVICE_NAME
               value: {{ $name }}
             - name: DATABASE_URL
