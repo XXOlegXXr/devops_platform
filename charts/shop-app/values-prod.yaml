@@ -1,0 +1,5 @@
+ingress:
+  host: shop-prod.lab.local
+scaling:
+  min: 2
+  max: 5
