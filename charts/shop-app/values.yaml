@@ -12,7 +12,7 @@ config:
   KAFKA_TOPIC: item.created
   KAFKA_GROUP: shop-worker
   REDIS_URL: redis://redis:6379/0
-  OTEL_EXPORTER_OTLP_ENDPOINT: ""
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel.observability.svc:4318
 app: &defaults
   resources:
     requests:

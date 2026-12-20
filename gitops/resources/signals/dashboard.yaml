@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shop-dashboard
+  labels:
+    grafana_dashboard: '1'
+data:
+  shop.json: "{\n  \"title\": \"Shop operations\",\n  \"uid\": \"shop\",\n  \"schemaVersion\": 39,\n  \"panels\": [\n    {\n      \"\
+    title\": \"Requests/s\",\n      \"id\": 1,\n      \"type\": \"timeseries\",\n      \"targets\": [\n        {\n          \"expr\"\
+    : \"sum by(status)(rate(shop_requests_total[5m]))\",\n          \"refId\": \"A\"\n        }\n      ],\n      \"gridPos\": {\n  \
+    \      \"x\": 0,\n        \"y\": 0,\n        \"w\": 12,\n        \"h\": 8\n      }\n    },\n    {\n      \"title\": \"Consumer lag\"\
+    ,\n      \"id\": 2,\n      \"type\": \"timeseries\",\n      \"targets\": [\n        {\n          \"expr\": \"sum by(consumergroup)(kafka_consumergroup_lag)\"\
+    ,\n          \"refId\": \"A\"\n        }\n      ],\n      \"gridPos\": {\n        \"x\": 12,\n        \"y\": 0,\n        \"w\":\
+    \ 12,\n        \"h\": 8\n      }\n    },\n    {\n      \"title\": \"Free disk\",\n      \"id\": 3,\n      \"type\": \"timeseries\"\
+    ,\n      \"targets\": [\n        {\n          \"expr\": \"node_filesystem_avail_bytes{mountpoint=\\\"/\\\"}\",\n          \"refId\"\
+    : \"A\"\n        }\n      ],\n      \"gridPos\": {\n        \"x\": 0,\n        \"y\": 8,\n        \"w\": 12,\n        \"h\": 8\n\
+    \      }\n    },\n    {\n      \"title\": \"Restarts\",\n      \"id\": 4,\n      \"type\": \"timeseries\",\n      \"targets\": [\n\
+    \        {\n          \"expr\": \"increase(kube_pod_container_status_restarts_total{namespace=~\\\"dev|prod\\\"}[5m])\",\n     \
+    \     \"refId\": \"A\"\n        }\n      ],\n      \"gridPos\": {\n        \"x\": 12,\n        \"y\": 8,\n        \"w\": 12,\n \
+    \       \"h\": 8\n      }\n    }\n  ]\n}"
