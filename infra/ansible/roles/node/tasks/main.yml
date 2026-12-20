@@ -48,9 +48,24 @@
 - name: Apply map count
   ansible.builtin.command: sysctl -p /etc/sysctl.d/90-lab.conf
   changed_when: false
+- name: Prepare K3s settings
+  ansible.builtin.file:
+    path: /etc/rancher/k3s
+    state: directory
+    mode: "0700"
+- name: Enforce server settings regardless of installed version
+  ansible.builtin.copy:
+    dest: /etc/rancher/k3s/config.yaml
+    mode: "0600"
+    content: |
+      tls-san:
+        - "{{ ansible_host }}"
+      secrets-encryption: true
+  notify: Restart K3s
 - name: Fetch pinned installer
   ansible.builtin.get_url:
     url: "https://raw.githubusercontent.com/k3s-io/k3s/{{ node_version }}/install.sh"
+    checksum: sha256:8598e002e61d658fed7b7542fc6d2c66d8da6eae69e088830105d2ee1ffb6d91
     dest: /usr/local/sbin/install-k3s
     mode: "0700"
 - name: Read installed version
@@ -58,9 +73,20 @@
   register: node_current
   failed_when: false
   changed_when: false
+- name: Detect legacy server flag overrides
+  ansible.builtin.slurp:
+    src: /etc/systemd/system/k3s.service
+  register: node_unit
+  failed_when: false
+  changed_when: false
 - name: Install K3s with bundled Traefik
-  ansible.builtin.command: "/usr/local/sbin/install-k3s server --tls-san {{ ansible_host }} --secrets-encryption"
+  ansible.builtin.command: /usr/local/sbin/install-k3s server
   environment:
+    INSTALL_K3S_SKIP_START: "true"
     INSTALL_K3S_VERSION: "{{ node_version }}"
-  when: node_version not in node_current.stdout | default('')
+  when: >-
+    node_version not in node_current.stdout | default('') or
+    '--tls-san' in (node_unit.content | default('') | b64decode) or '--secrets-encryption' in (node_unit.content | default('') | b64decode) or
+    'traefik' in (node_unit.content | default('') | b64decode)
+  notify: Restart K3s
   changed_when: true

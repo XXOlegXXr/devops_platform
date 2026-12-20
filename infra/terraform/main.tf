@@ -55,3 +55,19 @@ resource "helm_release" "argo" {
   values     = [file("${path.module}/argo.yaml")]
   depends_on = [kubernetes_limit_range_v1.defaults]
 }
+
+# Bound concurrent workloads on the single-node VM, including rolling updates.
+resource "kubernetes_resource_quota_v1" "workloads" {
+  for_each = { dev = "2304Mi", prod = "3072Mi" }
+  metadata {
+    name      = "lab-budget"
+    namespace = kubernetes_namespace_v1.lab[each.key].metadata[0].name
+  }
+  spec {
+    hard = {
+      "requests.memory" = each.value
+      "limits.memory"   = each.key == "dev" ? "5Gi" : "7Gi"
+      "pods"            = each.key == "dev" ? "18" : "24"
+    }
+  }
+}

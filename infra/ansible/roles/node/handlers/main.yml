@@ -3,3 +3,8 @@
   ansible.builtin.service:
     name: ssh
     state: reloaded
+- name: Restart K3s
+  ansible.builtin.systemd_service:
+    name: k3s
+    state: restarted
+    daemon_reload: true
