@@ -1,0 +1,92 @@
+x-runtime: &runtime
+  image: ${SHOP_IMAGE:-shop-app:0.1.0}
+  init: true
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: shop
+      POSTGRES_DB: shop
+      POSTGRES_PASSWORD: &password ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "shop", "-d", "shop", "-h", "127.0.0.1"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7.4-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    pull_policy: never
+    <<: *runtime
+    command: ["alembic", "upgrade", "head"]
+    healthcheck:
+      disable: true
+    environment: &database
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: shop
+      POSTGRES_DB: shop
+      POSTGRES_PASSWORD: *password
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  kafka:
+    image: docker.redpanda.com/redpandadata/redpanda:v24.3.12
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --memory=512M
+      - --kafka-addr=0.0.0.0:9092
+      - --advertise-kafka-addr=kafka:9092
+    healthcheck:
+      test: ["CMD", "rpk", "cluster", "health", "--exit-when-healthy"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  app:
+    build:
+      context: .
+    <<: *runtime
+    ports: ["127.0.0.1:${APP_PORT:-8000}:8000"]
+    environment:
+      <<: &events
+        <<: *database
+        KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+        KAFKA_TOPIC: item.created
+        OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_SERVICE_NAME: shop-app
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    pull_policy: never
+    <<: *runtime
+    command: ["python", "-m", "app.worker"]
+    ports: ["127.0.0.1:${WORKER_PORT:-8001}:8000"]
+    environment:
+      <<: *events
+      KAFKA_GROUP: shop-worker
+      OTEL_SERVICE_NAME: shop-worker
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
+
+volumes:
+  data:
